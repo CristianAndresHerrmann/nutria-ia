@@ -6,6 +6,38 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Added
 
+- **Ingesta del corpus del RAG en `nutria_rag`** (T48; DA-55, puntos 6 a 8). `python -m app.rag.ingesta` (`npm run rag:ingesta` desde `nutria/`, servicio `ia-rag`, con `datos-rag/` montado en solo lectura) carga el corpus procesado de T82 con el rol dueño. Se corre una vez por versión del corpus, no al arrancar el servicio.
+  - Verifica el SHA-256 de cada `.jsonl` contra `manifiesto.json`. Si no coincide, o falta un archivo, no escribe nada. El hash del PDF ya lo verifica la extracción.
+  - Fragmentado con `langchain-text-splitters` (`app/rag/fragmentado.py`):
+    - primero por sección con `MarkdownHeaderTextSplitter`, página por página, así ningún fragmento cruza páginas;
+    - después por tamaño con `RecursiveCharacterTextSplitter`, a 1.200 caracteres con 150 de solapamiento;
+    - la sección vigente pasa a la página siguiente, aunque su encabezado cierre la página sin texto debajo;
+    - una tabla más larga que el tamaño queda entera en su fragmento, con el párrafo corto que la precede (su título);
+    - las páginas vacías y los fragmentos sin letras ni dígitos no entran.
+
+    Los tamaños se calibran en T49.
+  - Cada fragmento guarda el texto que se vectoriza (documento › sección › texto) y el que se cita, dividido en oraciones (`app/rag/oraciones.py`):
+    - cada fila de tabla (sin la separadora) y cada ítem de lista es una oración;
+    - la prosa se corta en el punto final, salvo después de una abreviatura o una inicial;
+    - un párrafo que daría pedazos de menos de tres palabras queda entero.
+  - Embeddings con `intfloat/multilingual-e5-small`, revisión `614241f`, en ONNX Runtime + `tokenizers` + `numpy`, sin PyTorch (`app/rag/embeddings.py`, un `Embeddings` de LangChain):
+    - mean pooling con la máscara de atención y normalización L2;
+    - prefijo `passage: ` al indexar y `query: ` al consultar;
+    - 384 dimensiones;
+    - el modelo y su revisión quedan en cada fragmento.
+  - El `tsvector` lo arma Postgres con la configuración del idioma del documento (`spanish` o `english`).
+  - Reemplaza la versión anterior en una sola transacción, con un lock, y descarta los fragmentos con el mismo texto. Correrla dos veces deja la misma cantidad de fragmentos.
+  - El corpus-v2 ingerido en local:
+    - 13 documentos y 464 páginas con texto, que dan 1.597 fragmentos (1.423 en español y 174 en inglés) más 19 repetidos descartados;
+    - unos 4 minutos y medio en CPU, casi todo vectorizar;
+    - 33 fragmentos pasan de 2.000 caracteres, casi todos tablas largas enteras: el modelo vectoriza solo sus primeros 512 tokens. Queda para la calibración de T49.
+  - La imagen trae el modelo (Dockerfile, etapa `base`): `onnx/model.onnx` fp32 (470 MB) y `tokenizer.json`, de la revisión fijada, con `ADD --checksum` (el build falla si el SHA-256 no coincide). Sin volumen. `corpus/` entra en la imagen para que la ingesta lea el manifiesto; Docling no.
+  - Tamaño de la imagen `runtime`: 935 MB en amd64, contra 221 MB antes. Unos 487 MB son el modelo y el tokenizador, y el resto las dependencias nuevas. Sin etapa aparte para las dependencias de la ingesta: `langchain-core` lo necesita también la recuperación (T49). Build para `linux/arm64` (la VM de staging) verificado con `docker buildx`, sin desplegar: 942 MB. Bajo emulación QEMU en local, `numpy` y `tokenizers` cargan, pero importar `onnxruntime` termina en un segmentation fault del emulador: que el modelo corra en ARM se verifica en la VM, en el próximo despliegue (T78).
+  - Dependencias nuevas: `onnxruntime` 1.32.0, `tokenizers` 0.23.3, `numpy` 2.5.5, `langchain-text-splitters` 1.2.0 (con `langchain-core` 1.9.2) y `pgvector` 0.5.1.
+  - Pruebas:
+    - `tests/test_embeddings.py`: 384 dimensiones, el mismo vector para el mismo texto, normalización y prefijos. Usa el modelo de la imagen, y en la CI, sin el modelo, se saltea.
+    - `tests/test_fragmentado.py` y `tests/test_oraciones.py`.
+    - `tests/test_ingesta_rag.py`: hashes y repetidos. Con `integracion`, también la idempotencia, el reemplazo de versión, el idioma y el `tsvector`.
 - **Esquema de la base del corpus del RAG, `nutria_rag`** (T47; DA-55, punto 8). Es SQL versionado en `app/rag/sql/`, no de Prisma. `python -m app.rag.esquema` (`npm run rag:esquema` desde `nutria/`) lo aplica con el rol dueño (`RAG_INGEST_DATABASE_URL`), una vez por archivo, registrado en `esquema_version`.
   - `documento`: metadatos del manifiesto, licencia, URL, SHA-256 y versión del corpus.
   - `fragmento`: el texto que se cita y sus oraciones numeradas (`jsonb`), el texto que se vectoriza, documento, alcance, sección, `pagina_pdf`, método, `vector(384)`, un `tsvector` generado con la configuración del idioma del documento, y versión del corpus y del modelo. Sin índice ANN.
