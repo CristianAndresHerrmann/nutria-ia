@@ -7,10 +7,13 @@ como la mapea el backend sobre plan → comidas → opciones → ítems (DA-27),
 cantidades, gramos ni calorías (RF-35).
 """
 
+from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from app.schemas.recuperacion import FragmentCode, RetrievalInfo, RetrievedFragment
 
 # Los enums replican los de schema.prisma de nutria-backend.
 
@@ -331,6 +334,25 @@ class ProposedMeal(ContractModel):
     options: list[ProposedOption] = Field(min_length=1, max_length=10)
 
 
+class Citation(ContractModel):
+    """Cita de una afirmación clínica (DA-55, opción B): el fragmento enviado que la
+    respalda y los números de sus oraciones. La IA no copia texto: el texto citado lo
+    arma el backend con `generation.retrieval.fragments[].sentences`."""
+
+    field: Literal["situational_diagnosis", "contextual_recommendations"] = Field(
+        description="El único texto, de los dos que pueden tener afirmaciones clínicas, que la cita respalda."
+    )
+    fragment_code: FragmentCode = Field(description="Uno de los códigos enviados en el prompt (`F1`…`Fn`).")
+    sentences: list[Annotated[int, Field(ge=1)]] = Field(
+        min_length=1, max_length=5, description="Números de las oraciones del fragmento, sin repetir (la 1 es la primera)."
+    )
+
+    @model_validator(mode="after")
+    def _no_repeats(self):
+        _ensure_unique(self.sentences, "sentences")
+        return self
+
+
 class ContractViolation(BaseModel):
     loc: list[str | int]
     msg: str
@@ -338,7 +360,9 @@ class ContractViolation(BaseModel):
 
 class PlanProposal(ContractModel):
     """Propuesta del modelo (RF-34). Las recomendaciones clínicas no están: salen del
-    catálogo que elige el profesional (DA-16), no las redacta la IA (DA-28)."""
+    catálogo que elige el profesional (DA-16), no las redacta la IA (DA-28). Solo el
+    diagnóstico situacional y las recomendaciones contextuales pueden tener afirmaciones
+    clínicas, y solo con un fragmento citado (DA-55)."""
 
     situational_diagnosis: ProposalText
     introduction: ProposalText
@@ -347,11 +371,15 @@ class PlanProposal(ContractModel):
     contextual_recommendations: ProposalText
     thematic_recommendations: ProposalText
     meals: list[ProposedMeal] = Field(min_length=1, max_length=4)
+    citations: list[Citation] = Field(default_factory=list, max_length=20)
 
-    def violations_against(self, request: PlanProposalRequest) -> list[ContractViolation]:
-        """Lo que la propuesta no puede tener respecto de la solicitud que la originó:
-        comidas distintas de las pedidas y códigos que no se enviaron."""
-        violations = []
+    def violations_against(
+        self, request: PlanProposalRequest, fragments: Sequence[RetrievedFragment] = ()
+    ) -> list[ContractViolation]:
+        """Lo que la propuesta no puede tener respecto de la solicitud que la originó y
+        de los fragmentos enviados: comidas distintas de las pedidas, códigos que no se
+        enviaron y citas que no se pueden verificar."""
+        violations = self._citation_violations(fragments)
         seen = []
         for meal_index, meal in enumerate(self.meals):
             if meal.meal_type in seen:
@@ -380,6 +408,30 @@ class PlanProposal(ContractModel):
                         )
         return violations
 
+    def _citation_violations(self, fragments: Sequence[RetrievedFragment]) -> list[ContractViolation]:
+        """Control de existencia, como el de los códigos del catálogo (DA-55, punto 2)."""
+        if not self.citations:
+            return []
+        if not fragments:
+            return [ContractViolation(loc=["citations"], msg="Citas sin fragmentos recuperados")]
+        sentences_per_fragment = {fragment.code: len(fragment.sentences) for fragment in fragments}
+        violations = []
+        for index, citation in enumerate(self.citations):
+            available = sentences_per_fragment.get(citation.fragment_code)
+            if available is None:
+                violations.append(
+                    ContractViolation(loc=["citations", index, "fragment_code"], msg="Código de fragmento no enviado")
+                )
+                continue
+            for position, sentence in enumerate(citation.sentences):
+                if sentence > available:
+                    violations.append(
+                        ContractViolation(
+                            loc=["citations", index, "sentences", position], msg="Oración inexistente en el fragmento"
+                        )
+                    )
+        return violations
+
 
 class GenerationInfo(BaseModel):
     """Datos de la llamada al proveedor que el backend registra en ai_generation
@@ -397,6 +449,9 @@ class GenerationInfo(BaseModel):
     )
     raw_response: str | None = Field(
         default=None, description="Respuesta cruda del proveedor. Null solo si no respondió (timeout o falla)."
+    )
+    retrieval: RetrievalInfo = Field(
+        description="La recuperación del RAG: los fragmentos enviados en el prompt, o por qué no hubo (DA-55)."
     )
 
 

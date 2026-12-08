@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from typing import get_args
 
 import openai
@@ -11,6 +12,7 @@ from app.providers.base import (
 )
 from app.providers.schema import RESPONSE_SCHEMA
 from app.schemas.plan_proposal import PlanProposalRequest
+from app.schemas.recuperacion import RetrievedFragment
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,9 @@ class OpenAIProvider:
         self._reasoning_level = reasoning_level
         self._client = client
 
-    async def generate(self, prompt: str, request: PlanProposalRequest) -> ProviderOutput:
+    async def generate(
+        self, prompt: str, request: PlanProposalRequest, fragments: Sequence[RetrievedFragment] = ()
+    ) -> ProviderOutput:
         try:
             response = await self._client.responses.create(
                 model=self.model,

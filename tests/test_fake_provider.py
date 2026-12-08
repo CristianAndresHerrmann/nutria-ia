@@ -10,6 +10,7 @@ from app.schemas.plan_proposal import (
     PlanProposal,
     PlanProposalRequest,
 )
+from app.schemas.recuperacion import RetrievedFragment
 
 request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
 
@@ -26,6 +27,30 @@ def test_la_respuesta_simulada_cumple_el_contrato():
     proposal = PlanProposal.model_validate_json(generate(FakeProvider()).text, strict=True)
 
     assert proposal.violations_against(request) == []
+    assert proposal.citations == []
+
+
+FRAGMENTS = [
+    RetrievedFragment(code="F1", fragment_id="id-1", document_id="13", title="Guía CEL", organization="MSAL",
+                      year=2016, page=43, url="https://ejemplo.org", score=0.9, sentences=["Una oración."])
+]
+
+
+def test_con_fragmentos_el_simulado_cita_el_primero_y_la_cita_es_valida():
+    output = asyncio.run(FakeProvider().generate("prompt", request, FRAGMENTS))
+    proposal = PlanProposal.model_validate_json(output.text, strict=True)
+
+    assert [c.model_dump() for c in proposal.citations] == [
+        {"field": "situational_diagnosis", "fragment_code": "F1", "sentences": [1]}
+    ]
+    assert proposal.violations_against(request, FRAGMENTS) == []
+
+
+def test_el_escenario_de_cita_invalida_cita_un_fragmento_no_enviado():
+    output = asyncio.run(FakeProvider(scenario="invalid_citation").generate("prompt", request, FRAGMENTS))
+    proposal = PlanProposal.model_validate_json(output.text, strict=True)
+
+    assert [v.msg for v in proposal.violations_against(request, FRAGMENTS)] == ["Código de fragmento no enviado"]
 
 
 def test_escenario_desconocido_falla_al_crear_el_proveedor():

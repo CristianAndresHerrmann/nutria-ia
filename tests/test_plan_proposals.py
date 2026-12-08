@@ -3,6 +3,7 @@ import copy
 import json
 
 import pytest
+from conftest import AlmacenFalso, EmbeddingsFalsos, recuperador_falso, usar_recuperador
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
@@ -27,7 +28,7 @@ class StubProvider:
         self.calls = 0
         self.prompts = []
 
-    async def generate(self, prompt, request):
+    async def generate(self, prompt, request, fragments=()):
         self.calls += 1
         self.prompts.append(prompt)
         await asyncio.sleep(self.delay_seconds)
@@ -92,7 +93,7 @@ def test_la_respuesta_informa_la_version_de_plantilla_y_los_datos_de_la_generaci
 
     generation = post(payload()).json()["generation"]
 
-    assert generation["template_version"] == "plan_proposal_v9"
+    assert generation["template_version"] == "plan_proposal_v10"
     assert generation["provider"] == "fake"
     assert generation["model"] == "fake-deterministic"
     assert generation["duration_ms"] >= 0
@@ -255,7 +256,7 @@ def test_salida_que_no_respeta_el_esquema_da_error_controlado(raw):
     assert error["code"] == "INVALID_PROVIDER_OUTPUT"
     assert error["details"]["errors"]
     assert error["details"]["generation"]["raw_response"] == raw
-    assert error["details"]["generation"]["template_version"] == "plan_proposal_v9"
+    assert error["details"]["generation"]["template_version"] == "plan_proposal_v10"
 
 
 def set_item(proposal, item):
@@ -343,3 +344,189 @@ def test_escenario_de_salida_invalida_del_proveedor_simulado_da_error_controlado
 
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "INVALID_PROVIDER_OUTPUT"
+
+
+# --- Recuperación y citas (DA-55) ------------------------------------------------
+
+
+def test_la_respuesta_trae_la_recuperacion_y_el_simulado_cita_un_fragmento_enviado():
+    use_provider(FakeProvider())
+
+    body = post(payload()).json()
+
+    retrieval = body["generation"]["retrieval"]
+    assert retrieval["status"] == "ok"
+    assert retrieval["query_version"] == "consulta_v1"
+    assert retrieval["corpus_version"] == "corpus-prueba"
+    codes = [fragment["code"] for fragment in retrieval["fragments"]]
+    assert codes == [f"F{n}" for n in range(1, len(codes) + 1)]
+    first = retrieval["fragments"][0]
+    assert {"fragment_id", "document_id", "title", "organization", "year", "page", "url", "score"} <= set(first)
+    assert first["sentences"] == ["Primera oración.", "Segunda oración.", "Tercera oración."]
+    assert body["proposal"]["citations"] == [
+        {"field": "situational_diagnosis", "fragment_code": "F1", "sentences": [1]}
+    ]
+
+
+def test_el_prompt_lleva_los_fragmentos_con_sus_oraciones_numeradas():
+    provider = use_provider(StubProvider(json.dumps(valid_proposal())))
+
+    post(payload())
+
+    prompt = provider.prompts[-1]
+    assert "F1 · Guía de práctica clínica sobre enfermedad celíaca (Ministerio de Salud de la Nación, 2016), p. 43" in prompt
+    assert "F1.2 Segunda oración." in prompt
+    assert prompt.index("F1 · ") < prompt.index("Contexto del paciente")
+
+
+def citing(*citations):
+    proposal = valid_proposal()
+    proposal["citations"] = list(citations)
+    return json.dumps(proposal)
+
+
+def cite(code="F1", sentences=(1,), field="situational_diagnosis"):
+    return {"field": field, "fragment_code": code, "sentences": list(sentences)}
+
+
+def test_una_cita_valida_se_acepta():
+    use_provider(StubProvider(citing(cite("F1", [1, 3]), cite("F2", [2], "contextual_recommendations"))))
+
+    response = post(payload())
+
+    assert response.status_code == 200
+    assert len(response.json()["proposal"]["citations"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("citation", "loc", "msg"),
+    [
+        pytest.param(cite("F99"), ["citations", 0, "fragment_code"], "Código de fragmento no enviado",
+                     id="codigo-no-enviado"),
+        pytest.param(cite("F1", [2, 4]), ["citations", 0, "sentences", 1], "Oración inexistente en el fragmento",
+                     id="oracion-inexistente"),
+    ],
+)
+def test_una_cita_que_no_se_puede_verificar_da_error_controlado(citation, loc, msg):
+    use_provider(StubProvider(citing(citation)))
+
+    response = post(payload())
+
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_PROVIDER_OUTPUT"
+    assert {"loc": loc, "msg": msg} in error["details"]["errors"]
+    assert error["details"]["generation"]["retrieval"]["status"] == "ok"
+
+
+def test_citas_sin_fragmentos_recuperados_dan_error_controlado():
+    use_provider(StubProvider(citing(cite("F1"))))
+    usar_recuperador(recuperador_falso(almacen=AlmacenFalso(por_alcance={})))
+
+    response = post(payload())
+
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert {"loc": ["citations"], "msg": "Citas sin fragmentos recuperados"} in error["details"]["errors"]
+    assert error["details"]["generation"]["retrieval"]["status"] == "empty"
+
+
+@pytest.mark.parametrize(
+    "citations",
+    [
+        pytest.param([cite(field="objectives")], id="campo-que-no-puede-citar"),
+        pytest.param([cite()] * 21, id="mas-de-20-citas"),
+        pytest.param([cite(sentences=[])], id="sin-oraciones"),
+        pytest.param([cite(sentences=[1, 2, 3, 4, 5, 6])], id="mas-de-5-oraciones"),
+        pytest.param([cite(sentences=[1, 1])], id="oracion-repetida"),
+        pytest.param([cite(sentences=[0])], id="oracion-cero"),
+        pytest.param([cite(code="f1")], id="codigo-mal-formado"),
+        pytest.param([cite() | {"quote": "texto copiado"}], id="cita-copiada"),
+    ],
+)
+def test_una_cita_fuera_del_esquema_da_error_controlado(citations):
+    use_provider(StubProvider(citing(*citations)))
+
+    response = post(payload())
+
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_PROVIDER_OUTPUT"
+    assert any(violation["loc"][0] == "citations" for violation in error["details"]["errors"])
+
+
+def test_escenario_de_cita_invalida_del_proveedor_simulado_da_error_controlado():
+    use_provider(FakeProvider(scenario="invalid_citation"))
+
+    response = post(payload())
+
+    assert response.status_code == 502
+    assert response.json()["error"]["details"]["errors"] == [
+        {"loc": ["citations", 0, "fragment_code"], "msg": "Código de fragmento no enviado"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("recuperador", "reason"),
+    [
+        pytest.param(lambda: recuperador_falso(almacen=AlmacenFalso(fallas=100)), "database", id="base-caida"),
+        pytest.param(lambda: recuperador_falso(embeddings=EmbeddingsFalsos(falla=True)), "model", id="sin-modelo"),
+        pytest.param(lambda: recuperador_falso(almacen=AlmacenFalso(demora=0.5), timeout_seconds=0.05), "timeout",
+                     id="timeout"),
+    ],
+)
+def test_con_la_recuperacion_caida_la_generacion_sigue_sin_fragmentos_ni_citas(recuperador, reason):
+    use_provider(FakeProvider())
+    usar_recuperador(recuperador())
+
+    response = post(payload())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["proposal"]["citations"] == []
+    retrieval = body["generation"]["retrieval"]
+    assert (retrieval["status"], retrieval["reason"], retrieval["fragments"]) == ("unavailable", reason, [])
+
+
+def test_sin_fragmentos_el_prompt_lo_dice_y_pide_la_regla_sin_afirmaciones_clinicas():
+    provider = use_provider(StubProvider(json.dumps(valid_proposal())))
+    usar_recuperador(recuperador_falso(almacen=AlmacenFalso(fallas=100)))
+
+    assert post(payload()).status_code == 200
+    assert "No hay fragmentos para esta propuesta." in provider.prompts[-1]
+
+
+def test_con_rag_deshabilitado_se_genera_con_la_misma_plantilla_sin_recuperar():
+    provider = use_provider(StubProvider(json.dumps(valid_proposal())))
+    almacen = AlmacenFalso()
+    usar_recuperador(recuperador_falso(almacen=almacen, habilitado=False))
+
+    generation = post(payload()).json()["generation"]
+
+    assert generation["template_version"] == "plan_proposal_v10"
+    assert generation["retrieval"]["status"] == "disabled"
+    assert almacen.busquedas == []
+    assert "No hay fragmentos para esta propuesta." in provider.prompts[-1]
+
+
+def test_una_plantilla_sin_bibliografia_no_recupera():
+    use_provider(FakeProvider())
+    almacen = AlmacenFalso()
+    usar_recuperador(recuperador_falso(almacen=almacen))
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        ai_provider="fake", provider_timeout_seconds=5, fake_provider_scenario="ok", plan_template="plan_proposal_v9"
+    )
+
+    body = post(payload()).json()
+
+    assert body["generation"]["retrieval"]["status"] == "disabled"
+    assert body["proposal"]["citations"] == []
+    assert almacen.busquedas == []
+
+
+def test_un_error_del_proveedor_informa_tambien_la_recuperacion():
+    use_provider(FakeProvider(scenario="provider_error"))
+
+    error = post(payload()).json()["error"]
+
+    assert error["details"]["generation"]["retrieval"]["status"] == "ok"

@@ -27,10 +27,10 @@ Esta disposición es necesaria porque el `docker-compose.yml` de `nutria-backend
 - `app/main.py` — instancia de la aplicación FastAPI y registro de routers.
 - `app/api/` — un módulo por router.
 - `app/schemas/` — contratos Pydantic de entrada y salida.
-- `app/services/` — orquestación de cada generación (prompt, proveedor y validación de la respuesta).
+- `app/services/` — orquestación de cada generación (prompt, proveedor y validación de la respuesta). `recuperacion/` es la recuperación del RAG: consultas, almacén sobre `nutria_rag` y recuperador.
 - `app/providers/` — interfaz común de proveedor y sus implementaciones: el simulado y los adaptadores de Gemini y OpenAI, más el JSON Schema de salida estructurada que se les pide.
 - `app/prompts/templates/` — plantillas de prompt, un archivo por versión. Una versión publicada no se edita: un cambio de texto va en un archivo nuevo, y `tests/test_prompts.py` lo controla.
-- `app/rag/` — RAG: `sql/`, el esquema versionado de la base del corpus (`NNNN_*.sql`), y `esquema.py`, que lo aplica (ver "Base del corpus del RAG"); `ingesta.py`, que carga el corpus procesado, con `fragmentado.py`, `oraciones.py` y `embeddings.py`, el modelo e5-small en ONNX (ver "Ingesta del corpus").
+- `app/rag/` — RAG: `sql/`, el esquema versionado de la base del corpus (`NNNN_*.sql`), y `esquema.py`, que lo aplica (ver "Base del corpus del RAG"); `ingesta.py`, que carga el corpus procesado, con `fragmentado.py`, `oraciones.py` y `embeddings.py`, el modelo e5-small en ONNX (ver "Ingesta del corpus"); `calibracion.py`, que mide el recall de la recuperación (ver "Calibración de la recuperación").
 - `run.py` — punto de entrada para levantar el servidor con un solo comando.
 - `requirements.txt` — dependencias del servicio.
 - `requirements-dev.txt` — herramientas de desarrollo y CI (pytest, jsonschema, ruff, pip-audit). No entran en la imagen de runtime.
@@ -59,13 +59,15 @@ nunca se versionan con valor.
 |---|---|---|
 | `AI_PROVIDER` | `fake` | Proveedor que responde las generaciones: `fake` (el simulado, sin llamadas externas), `gemini` u `openai`. Un valor desconocido impide que el servicio arranque. |
 | `AI_PROVIDER_TIMEOUT_SECONDS` | `25` | Tiempo máximo de espera al proveedor. Pasado ese tiempo, la generación responde `504 PROVIDER_TIMEOUT`. El tiempo máximo del backend para esta llamada tiene que ser mayor. |
-| `FAKE_PROVIDER_SCENARIO` | `ok` | Solo con `AI_PROVIDER=fake`. `invalid_output`, `timeout` o `provider_error` hacen que cada generación termine en ese error controlado, para probar el manejo de errores del backend contra el stack real. |
+| `FAKE_PROVIDER_SCENARIO` | `ok` | Solo con `AI_PROVIDER=fake`. `invalid_output`, `invalid_citation` (cita un fragmento no enviado), `timeout` o `provider_error` hacen que cada generación termine en ese error controlado, para probar el manejo de errores del backend contra el stack real. |
 | `AI_MODEL` | — | Obligatoria con `gemini` u `openai`: ID del modelo, por ejemplo `gemini-3.8-flash` o `gpt-6-luna`. |
 | `AI_REASONING_LEVEL` | `low` | Nivel de razonamiento. `gemini`: `minimal`, `low`, `medium` o `high`. `openai`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` o `max`. Un valor fuera de esa lista impide que el servicio arranque; qué valores admite cada modelo lo decide su API. |
-| `AI_PLAN_TEMPLATE` | `plan_proposal_v9` | Plantilla de prompt, entre las publicadas en `app/prompts/templates/`. Una que no existe impide que el servicio arranque. Sirve para comparar versiones; la traza de cada generación registra la que se usó. |
+| `AI_PLAN_TEMPLATE` | `plan_proposal_v10` | Plantilla de prompt, entre las publicadas en `app/prompts/templates/`. Una que no existe impide que el servicio arranque. Sirve para comparar versiones; la traza de cada generación registra la que se usó. |
 | `GEMINI_API_KEY` | — | Obligatoria con `AI_PROVIDER=gemini`. Tiene que ser de un proyecto de Google Cloud con facturación activa (tier pago). |
 | `OPENAI_API_KEY` | — | Obligatoria con `AI_PROVIDER=openai`. |
-| `RAG_DATABASE_URL` | — | Base del corpus con el rol de solo lectura. Con Docker la arma el compose desde `nutria-backend/.env`. El servicio todavía no la usa: la recuperación llega en T49. |
+| `RAG_DATABASE_URL` | — | Base del corpus con el rol de solo lectura. Con Docker la arma el compose desde `nutria-backend/.env`. Sin ella, la generación sigue sin bibliografía (`retrieval.status` `unavailable`). |
+| `RAG_ENABLED` | `true` | `false` apaga la recuperación (`retrieval.status` `disabled`). Solo para medir la generación sin RAG. |
+| `RAG_TIMEOUT_SECONDS` | `3` | Tiempo máximo de la recuperación. Pasado ese tiempo, la generación sigue sin bibliografía. Sumado a `AI_PROVIDER_TIMEOUT_SECONDS`, tiene que quedar debajo del tiempo máximo del backend. |
 | `RAG_INGEST_DATABASE_URL` | — | Base del corpus con el rol dueño, para el esquema y la ingesta. Con Docker solo la reciben `ia-rag` e `ia-test`, nunca el servicio. |
 | `EMBEDDINGS_MODELO_DIR` | `/modelos/multilingual-e5-small` | Carpeta con `model.onnx` y `tokenizer.json` del modelo de embeddings. La imagen ya los trae ahí; solo hace falta para correr la ingesta o sus pruebas fuera de Docker. |
 
@@ -146,11 +148,24 @@ exacta. Un archivo aplicado no se edita; un cambio va en un archivo nuevo.
 |---|---|
 | `npm run rag:esquema` | Aplica los archivos de `app/rag/sql/` que falten, con el rol `nutria_rag` (servicio `ia-rag`). Antes corre `db:bases`. También lo corren `npm run up` y el despliegue a staging. |
 | `npm run rag:ingesta` | Carga el corpus procesado en la base (ver "Ingesta del corpus"). Antes corre `rag:esquema`. |
-| `npm run test:ia:integracion` | Pruebas contra el Postgres del compose (marcador `integracion`): `tests/test_base_rag.py` (los roles del corpus no se conectan a la base operativa, `nutria_rag_lectura` no escribe, el vector es de 384 dimensiones y el esquema es idempotente) y `tests/test_ingesta_rag.py` (la ingesta es idempotente y reemplaza la versión anterior), dentro de una transacción que se deshace. La CI no las corre: necesitan el script de bases de `nutria-backend`. |
+| `npm run test:ia:integracion` | Pruebas contra el Postgres del compose (marcador `integracion`): `tests/test_base_rag.py` (los roles del corpus no se conectan a la base operativa, `nutria_rag_lectura` no escribe, el vector es de 384 dimensiones y el esquema es idempotente) y `tests/test_ingesta_rag.py` (la ingesta es idempotente y reemplaza la versión anterior), dentro de una transacción que se deshace, y `tests/test_recuperacion_base.py` (la recuperación con el rol de solo lectura, sin crear tablas; con el corpus ingerido, trae fragmentos de la guía de la patología). La CI no las corre: necesitan el script de bases de `nutria-backend`. |
 
 `npm run db:reset` no toca `nutria_rag`: solo recrea el esquema de la base operativa.
 Para regenerar el corpus desde cero, se borra `nutria_rag` con `npm run db:shell`
 (`DROP DATABASE nutria_rag;`) y se corre `npm run rag:ingesta`, que antes aplica el esquema.
+
+## Calibración de la recuperación
+
+```bash
+npm run rag:calibrar                                   # desde nutria/
+```
+
+Mide el recall de la recuperación contra las pautas de adecuación de T57 (DM2 y OBE),
+con el corpus ingerido en `nutria_rag`, y barre k, umbral, MMR y búsqueda híbrida.
+Antes corre `rag:esquema`. Escribe el resultado, con fecha, en
+`docs/mediciones-de-recuperacion/` de la raíz. Los parámetros vigentes están en
+`Parametros` (`app/services/recuperacion/recuperador.py`). `-- --label <nombre>`
+cambia el nombre del archivo.
 
 ## Ingesta del corpus
 
@@ -303,6 +318,7 @@ de `nutria-backend`, sección "Staging".
 - `psycopg` y `pgvector` (base del corpus del RAG, PostgreSQL con pgvector)
 - ONNX Runtime, `tokenizers` y `numpy` (embeddings con `intfloat/multilingual-e5-small`, sin PyTorch)
 - `langchain-text-splitters` (fragmentado del corpus en la ingesta)
+- `langchain-postgres` con SQLAlchemy asincrónico (recuperación del RAG)
 - pytest y ruff (desarrollo y CI)
 - Docling, con EasyOCR y PyTorch para CPU (solo la extracción del corpus, etapa `corpus`)
 

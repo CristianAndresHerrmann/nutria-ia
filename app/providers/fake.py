@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from enum import StrEnum
 
 from app.providers.base import (
@@ -7,11 +8,14 @@ from app.providers.base import (
     ProviderTimeoutError,
 )
 from app.schemas.plan_proposal import FoodCategoryType, MealType, PlanProposalRequest
+from app.schemas.recuperacion import RetrievedFragment
 
 
 class FakeScenario(StrEnum):
     ok = "ok"
     invalid_output = "invalid_output"
+    # Una cita a un fragmento que no se envió (DA-55): el mismo 502 que otra salida inválida.
+    invalid_citation = "invalid_citation"
     timeout = "timeout"
     provider_error = "provider_error"
 
@@ -40,20 +44,29 @@ class FakeProvider:
     def __init__(self, scenario: str = FakeScenario.ok):
         self.scenario = FakeScenario(scenario)
 
-    async def generate(self, prompt: str, request: PlanProposalRequest) -> ProviderOutput:
+    async def generate(
+        self, prompt: str, request: PlanProposalRequest, fragments: Sequence[RetrievedFragment] = ()
+    ) -> ProviderOutput:
         if self.scenario is FakeScenario.timeout:
             raise ProviderTimeoutError("Timeout simulado")
         if self.scenario is FakeScenario.provider_error:
             raise ProviderFailureError("Falla simulada del proveedor")
 
-        proposal = simulated_proposal(request)
+        proposal = simulated_proposal(request, fragments)
         if self.scenario is FakeScenario.invalid_output:
             # Una cantidad es justo lo que el contrato no admite (RF-35).
             proposal["meals"][0]["calories"] = 1800
+        if self.scenario is FakeScenario.invalid_citation:
+            proposal["citations"] = [{"field": "situational_diagnosis", "fragment_code": "F99", "sentences": [1]}]
         return ProviderOutput(text=json.dumps(proposal, ensure_ascii=False))
 
 
-def simulated_proposal(request: PlanProposalRequest) -> dict:
+def simulated_proposal(request: PlanProposalRequest, fragments: Sequence[RetrievedFragment] = ()) -> dict:
+    # Con fragmentos, el diagnóstico cita la primera oración del primero: así el flujo de
+    # las citas se prueba de punta a punta sin costo (riesgo 11).
+    citations = []
+    if fragments:
+        citations = [{"field": "situational_diagnosis", "fragment_code": fragments[0].code, "sentences": [1]}]
     return {
         "situational_diagnosis": f"{_SIMULATED} Diagnóstico situacional a completar por el profesional.",
         "introduction": f"{_SIMULATED} Introducción del plan alimentario.",
@@ -62,6 +75,7 @@ def simulated_proposal(request: PlanProposalRequest) -> dict:
         "contextual_recommendations": f"{_SIMULATED} Recomendaciones según el contexto de cocina y trabajo.",
         "thematic_recommendations": f"{_SIMULATED} Recomendaciones temáticas.",
         "meals": [_meal(meal_type, request) for meal_type in request.meal_types],
+        "citations": citations,
     }
 
 
