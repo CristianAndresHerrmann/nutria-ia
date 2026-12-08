@@ -4,6 +4,11 @@
 # Sin esto, `pytest` suelto no encuentra el paquete `app`.
 pythonpath = ["."]
 testpaths = ["tests"]
+# Las pruebas contra el Postgres del compose (base del corpus del RAG) no corren con
+# `pytest` suelto ni en la CI: `npm run test:ia:integracion` desde `nutria/` las
+# corre con `-m integracion`, que reemplaza a este filtro.
+markers = ["integracion: necesita el Postgres del compose (npm run test:ia:integracion)"]
+addopts = "-m 'not integracion'"
 
 [tool.ruff]
 target-version = "py312"

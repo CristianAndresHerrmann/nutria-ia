@@ -6,6 +6,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Added
 
+- **Esquema de la base del corpus del RAG, `nutria_rag`** (T47; DA-55, punto 8). Es SQL versionado en `app/rag/sql/`, no de Prisma. `python -m app.rag.esquema` (`npm run rag:esquema` desde `nutria/`) lo aplica con el rol dueño (`RAG_INGEST_DATABASE_URL`), una vez por archivo, registrado en `esquema_version`.
+  - `documento`: metadatos del manifiesto, licencia, URL, SHA-256 y versión del corpus.
+  - `fragmento`: el texto que se cita y sus oraciones numeradas (`jsonb`), el texto que se vectoriza, documento, alcance, sección, `pagina_pdf`, método, `vector(384)`, un `tsvector` generado con la configuración del idioma del documento, y versión del corpus y del modelo. Sin índice ANN.
+  - Pruebas de integración (`npm run test:ia:integracion`, marcador `integracion`, fuera de `pytest` y de la CI): los roles del corpus no se conectan a la base operativa y `nutria_rag_lectura` no puede escribir.
+  - Dependencia nueva: `psycopg` 3.3.10 (binario).
+  - `RAG_DATABASE_URL` (rol de solo lectura) y `RAG_INGEST_DATABASE_URL` (rol dueño) en `.env.example`. Con Docker las arma el compose de `nutria-backend`, y el servicio solo recibe la de lectura. Todavía no la usa: la recuperación es de T49.
+
 - **Extracción del corpus v2 del RAG con Docling** (T82; DA-55, punto 9; DA-56). Va en una etapa `corpus` del Dockerfile (Docling 2.156, EasyOCR y PyTorch para CPU), con los modelos bajados en el build. Se corre con `npm run corpus:extraer` y `npm run corpus:procesar` desde `nutria/`. La imagen del servicio no cambia: no lleva Docling ni PyTorch.
   - `corpus/corpus-v2.yaml` es el manifiesto: los 13 documentos y las 469 páginas de `docs/corpus-rag.md`, con el SHA-256 de cada PDF, las páginas con OCR, los patrones de limpieza y un fragmento de cada una de las 59 páginas citadas.
   - Las páginas de texto se extraen sin OCR. Las páginas imagen van con OCR, y entran solo con su archivo de corrección, que reemplaza al texto del OCR. Una página sin capa de texto que no esté declarada como OCR (ni como portadilla o página en blanco) corta la extracción.
