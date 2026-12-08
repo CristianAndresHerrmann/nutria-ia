@@ -30,6 +30,7 @@ Esta disposición es necesaria porque el `docker-compose.yml` de `nutria-backend
 - `app/services/` — orquestación de cada generación (prompt, proveedor y validación de la respuesta).
 - `app/providers/` — interfaz común de proveedor y sus implementaciones: el simulado y los adaptadores de Gemini y OpenAI, más el JSON Schema de salida estructurada que se les pide.
 - `app/prompts/templates/` — plantillas de prompt, un archivo por versión. Una versión publicada no se edita: un cambio de texto va en un archivo nuevo, y `tests/test_prompts.py` lo controla.
+- `app/rag/` — base del corpus del RAG: `sql/`, el esquema versionado (`NNNN_*.sql`), y `esquema.py`, que lo aplica (ver "Base del corpus del RAG").
 - `run.py` — punto de entrada para levantar el servidor con un solo comando.
 - `requirements.txt` — dependencias del servicio.
 - `requirements-dev.txt` — herramientas de desarrollo y CI (pytest, jsonschema, ruff, pip-audit). No entran en la imagen de runtime.
@@ -39,7 +40,7 @@ Esta disposición es necesaria porque el `docker-compose.yml` de `nutria-backend
 - `pyproject.toml` — configuración de pytest y ruff (las dependencias no van acá).
 - `corpus/` — preparación del corpus del RAG con Docling (ver "Corpus del RAG: extracción y corrección del OCR"). No entra en la imagen de runtime.
 - `requirements-corpus.txt` — dependencias de la etapa `corpus` (Docling, EasyOCR, PyTorch para CPU).
-- `Dockerfile` — imagen de este servicio, en etapas: `runtime` (la última, la que usa el `docker-compose.yml` de `nutria-backend`), `test`, que suma `requirements-dev.txt` y `tests/` para `npm run test:ia`, y `corpus`, con Docling, solo para `npm run corpus:*`.
+- `Dockerfile` — imagen de este servicio, en etapas: `runtime` (la última, la que usa el `docker-compose.yml` de `nutria-backend`), `base` (la misma sin arrancar el servidor; la usa `ia-rag` para el esquema), `test`, que suma `requirements-dev.txt` y `tests/` para `npm run test:ia`, y `corpus`, con Docling, solo para `npm run corpus:*`.
 - `.github/workflows/ci.yml` — integración continua (ver "Integración continua"); `cd-staging.yml` — despliegue a staging (ver "Despliegue en staging").
 
 ## Variables de entorno
@@ -64,6 +65,8 @@ nunca se versionan con valor.
 | `AI_PLAN_TEMPLATE` | `plan_proposal_v9` | Plantilla de prompt, entre las publicadas en `app/prompts/templates/`. Una que no existe impide que el servicio arranque. Sirve para comparar versiones; la traza de cada generación registra la que se usó. |
 | `GEMINI_API_KEY` | — | Obligatoria con `AI_PROVIDER=gemini`. Tiene que ser de un proyecto de Google Cloud con facturación activa (tier pago). |
 | `OPENAI_API_KEY` | — | Obligatoria con `AI_PROVIDER=openai`. |
+| `RAG_DATABASE_URL` | — | Base del corpus con el rol de solo lectura. Con Docker la arma el compose desde `nutria-backend/.env`. El servicio todavía no la usa: la recuperación llega en T49. |
+| `RAG_INGEST_DATABASE_URL` | — | Base del corpus con el rol dueño, para el esquema y la ingesta. Con Docker solo la reciben `ia-rag` e `ia-test`, nunca el servicio. |
 
 Con `AI_PROVIDER=fake` ninguna de las variables nuevas hace falta, así que un `.env`
 anterior sigue funcionando sin cambios. Con `gemini` u `openai`, si falta el modelo o
@@ -110,7 +113,7 @@ contenedor de la etapa `test`; `C` abrevia `docker compose -f nutria-backend/doc
 |---|---|
 | `pip install -r requirements.txt -r requirements-dev.txt` | Lo hace el build de la etapa `test` (`C build ia-test`). |
 | `ruff check` | `C run --build --rm --no-deps ia-test ruff check` |
-| `pytest` | `npm run test:ia` |
+| `pytest` | `npm run test:ia` (sin las de `integracion`, como la CI) |
 | `pip-audit -r requirements.txt` | `C run --build --rm --no-deps ia-test pip-audit -r requirements.txt` |
 | `docker build` (sin push) | `docker build -t nutria-ia:local nutria-ia` |
 
@@ -120,6 +123,32 @@ actual en este repo y en `nutria-backend`, dentro de Docker. Después ejecutar
 `npm run test:ia` y `npm run test:backend` desde esa raíz. Las suites comprueban las
 copias sin regenerarlas; cada CI funciona con su propio checkout. Los cambios del
 contrato requieren actualizar ambos repos de forma coordinada antes de desplegar.
+
+## Base del corpus del RAG
+
+El corpus vive en `nutria_rag`, una base aparte de la operativa en el mismo Postgres
+del stack, a la que solo accede este servicio (DA-55, punto 8). Tiene dos roles, sin
+superusuario: `nutria_rag`, dueño de la base, para el esquema y la ingesta, y
+`nutria_rag_lectura`, solo `SELECT`, para el servicio en marcha. Ninguno de los dos
+puede conectarse a la base operativa, y el servicio no recibe credenciales de ella.
+Los roles, la base y la extensión `vector` los crea `nutria-backend` (README, sección
+"Bases y roles de Postgres").
+
+Las tablas no son de Prisma: el esquema vive acá, en `app/rag/sql/`, un archivo por
+versión. `documento` guarda los metadatos del manifiesto (licencia, URL, SHA-256 y
+versión del corpus) y `fragmento` el texto que se cita, sus oraciones numeradas, el
+texto que se vectoriza, el vector de 384 dimensiones, el `tsvector` del idioma del
+documento, la página y la versión del corpus y del modelo. Sin índice ANN: búsqueda
+exacta. Un archivo aplicado no se edita; un cambio va en un archivo nuevo.
+
+| Comando (desde `nutria/`) | Qué hace |
+|---|---|
+| `npm run rag:esquema` | Aplica los archivos de `app/rag/sql/` que falten, con el rol `nutria_rag` (servicio `ia-rag`). Antes corre `db:bases`. También lo corren `npm run up` y el despliegue a staging. |
+| `npm run test:ia:integracion` | Pruebas contra el Postgres del compose (`tests/test_base_rag.py`, marcador `integracion`): los roles del corpus no se conectan a la base operativa, `nutria_rag_lectura` no escribe, el vector es de 384 dimensiones y el esquema es idempotente. La CI no las corre: necesitan el script de bases de `nutria-backend`. |
+
+`npm run db:reset` no toca `nutria_rag`: solo recrea el esquema de la base operativa.
+Para regenerar el corpus desde cero, se borra `nutria_rag` con `npm run db:shell`
+(`DROP DATABASE nutria_rag;`) y se corren `npm run rag:esquema` y la ingesta (T48).
 
 ## Corpus del RAG: extracción y corrección del OCR
 
@@ -234,6 +263,7 @@ de `nutria-backend`, sección "Staging".
 - FastAPI
 - Uvicorn
 - SDK de los proveedores de IA: `google-genai` y `openai`
+- `psycopg` (base del corpus del RAG, PostgreSQL con pgvector)
 - pytest y ruff (desarrollo y CI)
 - Docling, con EasyOCR y PyTorch para CPU (solo la extracción del corpus, etapa `corpus`)
 
