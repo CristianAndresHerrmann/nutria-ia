@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from conftest import recuperador_falso
 from fastapi.testclient import TestClient
 from google.genai import errors, types
 
@@ -13,9 +14,14 @@ from app.providers import get_provider
 from app.providers.fake import simulated_proposal
 from app.providers.gemini import RESPONSE_SCHEMA, GeminiProvider
 from app.schemas.plan_proposal import PLAN_PROPOSAL_REQUEST_EXAMPLE, PlanProposalRequest
+from app.services.recuperacion import desde_solicitud_de_plan
 
 client = TestClient(app)
 request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+
+def fragmentos_recuperados():
+    return asyncio.run(recuperador_falso().recuperar(desde_solicitud_de_plan(request))).fragments
 valid_text = json.dumps(simulated_proposal(request), ensure_ascii=False)
 
 
@@ -87,7 +93,8 @@ def test_envia_solo_el_prompt_con_el_esquema_estricto_y_el_razonamiento_configur
     (call,) = fake_client.calls
     assert set(call) == {"model", "contents", "config"}
     assert call["model"] == "gemini-3.8-flash"
-    assert call["contents"] == render_plan_prompt(request)
+    # El prompt lleva los fragmentos que trajo la recuperación (la falsa de conftest.py).
+    assert call["contents"] == render_plan_prompt(request, fragments=fragmentos_recuperados())
     config = call["config"]
     assert config.response_mime_type == "application/json"
     assert config.response_json_schema == RESPONSE_SCHEMA

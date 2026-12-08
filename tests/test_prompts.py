@@ -3,13 +3,16 @@ import hashlib
 import pytest
 
 from app.prompts import (
+    NO_FRAGMENTS,
     PLAN_PROPOSAL_TEMPLATE_VERSION,
     TEMPLATES_DIR,
     load_template,
     render_plan_prompt,
     require_template,
+    uses_fragments,
 )
 from app.schemas.plan_proposal import PLAN_PROPOSAL_REQUEST_EXAMPLE, PlanProposalRequest
+from app.schemas.recuperacion import RetrievedFragment
 
 # Hash de cada versión publicada. Si este test falla porque cambió el texto de una
 # plantilla, el cambio va en una versión nueva (un archivo nuevo) y se agrega acá; la
@@ -31,8 +34,10 @@ TEMPLATE_HASHES = {
     "plan_proposal_v7": "decee717779e224dba28f00a99944a5f336d86aec76bbd5ad90fd79a51ab7728",
     # La v7 con los minutos por día para cocinar como dato a ponderar (T62, DA-48). No es la vigente.
     "plan_proposal_v8": "57021b50c1603739e6c8fb2c80ae42a6f2336a4328e75a1846518e54d7a67dc4",
-    # La v8 con el tiempo de la receta como referencia, no como límite (DA-50). La vigente.
+    # La v8 con el tiempo de la receta como referencia, no como límite (DA-50). No es la vigente.
     "plan_proposal_v9": "92656c2c816d8ea8054b1ce160d8ff518586a48b69cb9006124b6c9432f8a20f",
+    # La v9 con la bibliografía recuperada y las afirmaciones clínicas citadas (T49, DA-55). La vigente.
+    "plan_proposal_v10": "a0b857fa5ea1cf9317e60768affa5c7585222bb5f45ec347315beca133089d39",
 }
 
 
@@ -67,7 +72,7 @@ def test_la_vigente_pide_orientar_la_propuesta_al_objetivo_y_lleva_el_objetivo_e
 
     prompt = render_plan_prompt(request)
 
-    assert PLAN_PROPOSAL_TEMPLATE_VERSION == "plan_proposal_v9"
+    assert PLAN_PROPOSAL_TEMPLATE_VERSION == "plan_proposal_v10"
     assert 'Si figura "goal"' in prompt
     assert '"goal": "Ordenar las comidas de la semana"' in prompt
 
@@ -133,3 +138,41 @@ def test_la_vigente_toma_el_tiempo_de_la_receta_como_referencia_y_no_como_limite
     assert 'preferí recetas cuyo "time_minutes" no lo supere' not in prompt
     assert "el tiempo que tiene" not in prompt
     assert '"minutes_per_day": 30' in prompt
+
+
+FRAGMENT = RetrievedFragment(
+    code="F1", fragment_id="id-1", document_id="08", title="Guía DM2", organization="Ministerio de Salud de la Nación",
+    year=2019, page=251, url="https://ejemplo.org", score=0.9,
+    sentences=["Realizar 4 comidas diarias.", "Evitar\nlos jugos."],
+)
+
+
+def test_la_vigente_lleva_la_bibliografia_numerada_antes_del_contexto():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    prompt = render_plan_prompt(request, fragments=[FRAGMENT])
+
+    assert "F1 · Guía DM2 (Ministerio de Salud de la Nación, 2019), p. 251" in prompt
+    assert "F1.1 Realizar 4 comidas diarias." in prompt
+    assert "F1.2 Evitar los jugos." in prompt
+    assert prompt.index("F1.1") < prompt.index("Contexto del paciente")
+    assert "$fragments" not in prompt
+
+
+def test_la_vigente_limita_lo_clinico_a_dos_textos_con_cita():
+    prompt = render_plan_prompt(PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE))
+
+    assert 'solo pueden ir en "situational_diagnosis" y en "contextual_recommendations"' in prompt
+    assert "Si la bibliografía dice que no hay fragmentos" in prompt
+    assert "manda el contexto" in prompt
+    assert '"citations": [' in prompt
+    assert NO_FRAGMENTS in prompt
+
+
+def test_solo_la_v10_lleva_bibliografia_y_la_v9_queda_igual():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    assert uses_fragments("plan_proposal_v10")
+    assert not uses_fragments("plan_proposal_v9")
+    assert render_plan_prompt(request, "plan_proposal_v9", [FRAGMENT]) == render_plan_prompt(request, "plan_proposal_v9")
+    assert "No hagas afirmaciones clínicas en ningún texto" in render_plan_prompt(request, "plan_proposal_v9")

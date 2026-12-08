@@ -6,6 +6,36 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Added
 
+- **Recuperación del RAG integrada en la generación del plan** (T49; DA-55, puntos 3 a 6; DA-58). `POST /plan-proposals` recupera fragmentos del corpus, los envía en el prompt y acepta solo citas verificables. Versión del servicio 0.2.0.
+  - **Consulta solo con datos estructurados** (`app/services/recuperacion/consultas.py`, `consulta_v1`): las condiciones de tipo `pathology`, `goal_category` y `meal_types`. Nunca `goal`, observaciones ni textos de cocina, trabajo o hábitos (RNF-07). Tres frases fijas por patología y por objetivo: qué priorizar, qué limitar y cómo repartir las comidas pedidas. Sin nada que consultar, `retrieval.status` es `empty`.
+  - **Tabla fija de alcances**, con los nombres normalizados (sin mayúsculas ni tildes):
+    - diabetes, diabetes tipo 2 y prediabetes → `diabetes`; diabetes tipo 1 → solo `general` (T80);
+    - hipertensión, celiaquía, dislipemia y enfermedad cardiovascular, y enfermedad renal crónica → su alcance;
+    - hígado graso → solo `general` (DA-56);
+    - `lose_weight` → `lose_weight`; `other` no consulta;
+    - una patología que la tabla no conoce busca en todo el corpus.
+  - **Almacén** (`almacen.py`): `PGVectorStore` de `langchain-postgres` sobre la tabla `fragmento`, con el rol de solo lectura (`RAG_DATABASE_URL`) y sin crear tablas. Distancia coseno y MMR. La búsqueda híbrida (RRF con el `tsvector` del idioma de cada fila) queda implementada pero apagada: no subió el recall.
+  - **Recuperador** (`recuperador.py`), con los parámetros de la calibración: 4 fragmentos por consulta (3 de la guía propia y 1 de las generales), 10 en total, umbral de similitud 0,88, MMR con `lambda_mult` 0,7 y sin repetidos. Los fragmentos se presentan como `F1…Fn`, con sus oraciones numeradas.
+  - **Calibración** (`app/rag/calibracion.py`, `npm run rag:calibrar`): recall contra la matriz de T57. Con el corpus-v2 ingerido, 12 de 13 pautas DM2 y OBE (falta PA-OBE-01), 11 fragmentos útiles y 10 de 11 pautas generales. Resultados y veredicto de cada variante (búsqueda híbrida, HybridChunker de Docling, contexto por fragmento, tamaño del fragmento) en `docs/mediciones-de-recuperacion/` de la raíz.
+  - **Plantilla `plan_proposal_v10`**, la vigente: la v9 más la sección de bibliografía. Solo `situational_diagnosis` y `contextual_recommendations` pueden tener afirmaciones clínicas, y cada una con un fragmento citado; sin fragmentos, ninguna. Los fragmentos orientan las opciones sin cita por opción; si contradicen el contexto, manda el contexto, y un alimento que nombran se usa solo si está en el catálogo. La v9 no cambia.
+  - **Contrato:**
+    - `proposal.citations[]` (`field`, `fragment_code`, `sentences`), de 0 a 20;
+    - `generation.retrieval` (`status`, `reason`, `corpus_version`, `embedding_model`, `query_version`, `queries`, `duration_ms`, `fragments[]` con título, organismo, año, página, URL, score y oraciones), siempre presente, también en `details.generation` de los errores.
+
+    Una cita con un código no enviado, una oración inexistente o sin fragmentos recuperados es `502 INVALID_PROVIDER_OUTPUT`, con su `loc`. No hay códigos de error nuevos.
+  - **Sin bibliografía, la generación sigue como en la v9:** si falla la base, el modelo de embeddings o se pasa `RAG_TIMEOUT_SECONDS` (3 s), `retrieval.status` es `unavailable` con su `reason` (`database`, `model`, `timeout`), y el prompt dice que no hay fragmentos. La base se reintenta una vez. `RAG_ENABLED=false` (`disabled`) existe solo para medir.
+  - **Arranque y `/health`:** al arrancar se precarga el modelo y se comprueba la base; una falla se registra como error sin impedir que el servicio levante. `/health` suma `rag` (`enabled`, `database`, `model`, `corpus_version`, `fragments`).
+  - **Proveedor simulado:** con fragmentos, cita `F1` oración 1 en el diagnóstico; el escenario nuevo `invalid_citation` cita un fragmento no enviado (riesgo 11).
+  - La traza de cada generación suma el estado de la recuperación, su motivo, la cantidad de fragmentos y la duración, sin las consultas.
+  - Latencia de la recuperación contra el corpus local: entre 80 y 250 ms.
+  - Dependencias nuevas: `langchain-postgres` 0.0.19, `SQLAlchemy` 2.1.10, `asyncpg` 0.32.0, `greenlet` 3.5.6 y `psycopg-pool` 3.3.4. `pgvector` baja de 0.5.1 a 0.3.6, la versión que fija `langchain-postgres`. `pip-audit` sin vulnerabilidades.
+  - Pruebas:
+    - `tests/test_recuperacion.py`, con un almacén y embeddings falsos: alcances (incluida una patología desconocida), consultas sin datos personales ni texto libre, reparto, cortes, umbral, reintento, y cada estado y motivo;
+    - `tests/test_plan_proposals.py`: cada violación de citas, el fallback con `unavailable`, `disabled` y `retrieval` en las respuestas y los errores;
+    - `test_prompts.py` (hash de la v10, la v9 igual), `test_fake_provider.py`, `test_health.py` y `test_provider_schema.py`;
+    - con `integracion`, `tests/test_recuperacion_base.py`: el rol de lectura no crea tablas, y con el corpus ingerido una consulta de diabetes trae fragmentos de la guía DM2 y de las generales.
+  - Queda para el despliegue del Incremento 4: que el smoke test de staging falle si el RAG no está disponible (DA-55, punto 5), porque necesita el corpus ingerido en la VM.
+
 - **Ingesta del corpus del RAG en `nutria_rag`** (T48; DA-55, puntos 6 a 8). `python -m app.rag.ingesta` (`npm run rag:ingesta` desde `nutria/`, servicio `ia-rag`, con `datos-rag/` montado en solo lectura) carga el corpus procesado de T82 con el rol dueño. Se corre una vez por versión del corpus, no al arrancar el servicio.
   - Verifica el SHA-256 de cada `.jsonl` contra `manifiesto.json`. Si no coincide, o falta un archivo, no escribe nada. El hash del PDF ya lo verifica la extracción.
   - Fragmentado con `langchain-text-splitters` (`app/rag/fragmentado.py`):

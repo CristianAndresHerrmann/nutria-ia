@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 
 import httpx
 import httpx2
@@ -12,6 +13,7 @@ from app.providers.base import (
 )
 from app.providers.schema import response_schema
 from app.schemas.plan_proposal import PlanProposalRequest
+from app.schemas.recuperacion import RetrievedFragment
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +62,9 @@ class GeminiProvider:
             store=False,
         )
 
-    async def generate(self, prompt: str, request: PlanProposalRequest) -> ProviderOutput:
+    async def generate(
+        self, prompt: str, request: PlanProposalRequest, fragments: Sequence[RetrievedFragment] = ()
+    ) -> ProviderOutput:
         try:
             response = await self._client.aio.models.generate_content(
                 model=self.model, contents=prompt, config=self._config

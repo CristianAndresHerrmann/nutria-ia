@@ -49,6 +49,11 @@ def test_una_propuesta_que_cumple_el_contrato_cumple_el_esquema():
         pytest.param(lambda p: p["meals"][0]["options"][0]["items"].append({"type": "unknown", "code": "A1"}),
                      id="tipo-de-item-desconocido"),
         pytest.param(lambda p: p["meals"][0].update(meal_type="brunch"), id="tipo-de-comida-desconocido"),
+        pytest.param(lambda p: p.pop("citations"), id="sin-citas"),
+        pytest.param(lambda p: p.update(citations=[{"field": "objectives", "fragment_code": "F1", "sentences": [1]}]),
+                     id="cita-de-un-texto-que-no-puede-citar"),
+        pytest.param(lambda p: p.update(citations=[{"field": "situational_diagnosis", "fragment_code": "F1",
+                                                    "sentences": [1], "quote": "texto"}]), id="cita-copiada"),
     ],
 )
 def test_el_esquema_rechaza_lo_que_el_contrato_no_admite(mutate):

@@ -1,7 +1,9 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 from app.schemas.plan_proposal import PlanProposalRequest
+from app.schemas.recuperacion import RetrievedFragment
 
 
 @dataclass(frozen=True)
@@ -30,11 +32,14 @@ class PlanProvider(Protocol):
     """Interfaz común de generación: cambiar de proveedor queda acotado a una
     implementación nueva y a la configuración (riesgo 5).
 
-    Un proveedor real usa solo `prompt`; `request` es para el simulado, que arma la
-    propuesta a partir del contexto ya validado.
+    Un proveedor real usa solo `prompt`, que ya trae los fragmentos; `request` y
+    `fragments` son para el simulado, que arma la propuesta y sus citas a partir del
+    contexto ya validado.
     """
 
     name: str
     model: str
 
-    async def generate(self, prompt: str, request: PlanProposalRequest) -> ProviderOutput: ...
+    async def generate(
+        self, prompt: str, request: PlanProposalRequest, fragments: Sequence[RetrievedFragment] = ()
+    ) -> ProviderOutput: ...
