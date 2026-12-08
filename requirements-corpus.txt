@@ -1,0 +1,8 @@
+# Solo para la etapa `corpus` del Dockerfile (extracción del corpus del RAG, T82).
+# No entra en la imagen del servicio. PyTorch sale del índice de CPU
+# (--extra-index-url https://download.pytorch.org/whl/cpu), sin CUDA.
+docling==2.156.0
+easyocr==1.7.2
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+PyYAML==6.0.3
