@@ -6,6 +6,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Added
 
+- **Extracción del corpus v2 del RAG con Docling** (T82; DA-55, punto 9; DA-56). Va en una etapa `corpus` del Dockerfile (Docling 2.156, EasyOCR y PyTorch para CPU), con los modelos bajados en el build. Se corre con `npm run corpus:extraer` y `npm run corpus:procesar` desde `nutria/`. La imagen del servicio no cambia: no lleva Docling ni PyTorch.
+  - `corpus/corpus-v2.yaml` es el manifiesto: los 13 documentos y las 469 páginas de `docs/corpus-rag.md`, con el SHA-256 de cada PDF, las páginas con OCR, los patrones de limpieza y un fragmento de cada una de las 59 páginas citadas.
+  - Las páginas de texto se extraen sin OCR. Las páginas imagen van con OCR, y entran solo con su archivo de corrección, que reemplaza al texto del OCR. Una página sin capa de texto que no esté declarada como OCR (ni como portadilla o página en blanco) corta la extracción.
+  - Las páginas de texto con una figura cuyo texto no está en la capa de texto (tablas y diagramas pegados como imagen: OBE pp. 17, 18 y 36 a 41, ALG pp. 9, 17 y 27, HTA p. 15) van en `paginas_figura`, y también entran solo con su corrección.
+  - Docling convierte cada página por separado, para que un párrafo que sigue en la página siguiente no quede atribuido a la anterior, y exporta también el texto que ubica dentro de una figura. Cada tanda de páginas corre en un proceso nuevo, porque Docling con OCR acumula memoria de una conversión a la siguiente.
+  - Una página sin texto (una foto) se corrige con `sin_texto: true` y queda vacía.
+  - Las correcciones y el corpus procesado viven en `datos-rag/corpus-v2/`, fuera de git. `procesado/` (un `.jsonl` por documento, una línea por página con `pagina_pdf`, `metodo` y `corregido`, más `manifiesto.json`) es lo que lee la ingesta (T48) y lo único que se copia a la VM.
+  - `corpus:procesar` limpia las páginas de texto (marcas de imagen, entidades HTML, palabras partidas con guion blando y los encabezados y pies del manifiesto) y no escribe nada si falta una página o una corrección, o si una página citada no contiene su fragmento. El corpus anterior se reemplaza solo cuando el nuevo está completo.
 - **`GET /health` informa `provider` y `model`** (T74): el proveedor y el modelo configurados, leídos del proveedor ya construido, sin llamarlo ni exponer claves. El smoke test de `cd-staging.yml` falla si el proveedor es `fake`. Contrato versionado y copia del backend actualizados con `npm run contract:ia:update`. Se despliega antes que el backend que los reenvía.
 - **Campo opcional `goal` en `POST /plan-proposals`:** el objetivo del paciente, hasta 500 caracteres. Se despliega antes que el backend que lo envía.
 - **Plantilla `plan_proposal_v3`:** la v1 con una regla que orienta las opciones y los objetivos al `goal`, sin afirmaciones clínicas.

@@ -37,7 +37,9 @@ Esta disposición es necesaria porque el `docker-compose.yml` de `nutria-backend
 - `contracts/openapi.json` — contrato OpenAPI versionado; pytest verifica que coincida con el generado por FastAPI.
 - `scripts/export_openapi.py` — exporta ese contrato para actualizar las copias de IA y backend.
 - `pyproject.toml` — configuración de pytest y ruff (las dependencias no van acá).
-- `Dockerfile` — imagen de este servicio, en etapas: `runtime` (la última, la que usa el `docker-compose.yml` de `nutria-backend`) y `test`, que suma `requirements-dev.txt` y `tests/` para `npm run test:ia`.
+- `corpus/` — preparación del corpus del RAG con Docling (ver "Corpus del RAG: extracción y corrección del OCR"). No entra en la imagen de runtime.
+- `requirements-corpus.txt` — dependencias de la etapa `corpus` (Docling, EasyOCR, PyTorch para CPU).
+- `Dockerfile` — imagen de este servicio, en etapas: `runtime` (la última, la que usa el `docker-compose.yml` de `nutria-backend`), `test`, que suma `requirements-dev.txt` y `tests/` para `npm run test:ia`, y `corpus`, con Docling, solo para `npm run corpus:*`.
 - `.github/workflows/ci.yml` — integración continua (ver "Integración continua"); `cd-staging.yml` — despliegue a staging (ver "Despliegue en staging").
 
 ## Variables de entorno
@@ -119,6 +121,104 @@ actual en este repo y en `nutria-backend`, dentro de Docker. Después ejecutar
 copias sin regenerarlas; cada CI funciona con su propio checkout. Los cambios del
 contrato requieren actualizar ambos repos de forma coordinada antes de desplegar.
 
+## Corpus del RAG: extracción y corrección del OCR
+
+El corpus se extrae con Docling fuera de la imagen del servicio, en la etapa `corpus`
+del Dockerfile (servicio `ia-corpus` del compose de `nutria-backend`), una vez por
+versión del corpus. Qué documentos y páginas entran está en `docs/corpus-rag.md` del
+repo raíz. `corpus/corpus-v2.yaml` es su copia para la herramienta: si cambia uno,
+cambia el otro.
+
+Se corre desde la carpeta raíz `nutria/`, en dos pasos:
+
+| Comando | Qué hace | Tiempo |
+|---|---|---|
+| `npm run corpus:extraer` | Verifica el SHA-256 de cada PDF y extrae a Markdown, página por página, las páginas incluidas. Las de texto van sin OCR. Las de `paginas_ocr` van con OCR de página completa. Un documento sin cambios (mismo PDF, Docling, páginas y formato del crudo) se saltea. `-- --documento MAN` extrae uno solo y `-- --forzar` lo rehace. | Unas 4 horas la primera vez: casi todo es el Manual, con OCR. Los 12 documentos de texto, unos 30 min |
+| `npm run corpus:procesar` | Limpia las páginas de texto, reemplaza cada página que tiene corrección por el texto corregido, valida y escribe el corpus procesado. Si algo no valida, no escribe nada. `-- --reporte` no escribe: lista las líneas repetidas y lo que falta. | Segundos |
+
+Antes de extraer, `corpus:extraer` revisa la capa de texto de cada página de texto.
+Si una página tiene menos de 80 caracteres y no está en `paginas_ocr`, corta la
+extracción, porque puede ser una página imagen. Si en realidad es una portadilla o
+una página en blanco (revisada a mano), va en `paginas_texto_breve`. Una página con
+una imagen que cubre más del 30 % queda como aviso, para mirarla.
+
+Una página de texto puede tener una figura con texto que no está en la capa de texto,
+como una tabla pegada como imagen. Docling sin OCR no la lee. Esa página va en
+`paginas_figura`: `corpus:extraer` deja su imagen en `revision/`, igual que con las de
+OCR, y `corpus:procesar` no la acepta sin su archivo de corrección.
+
+Docling convierte cada página por separado. En una conversión de varias páginas une
+el párrafo que sigue en la página siguiente y lo atribuye a la primera, y la cita
+tiene que dar la página donde está el texto.
+
+`corpus:procesar` valida tres cosas:
+
+- están todas las páginas del manifiesto;
+- ninguna página con OCR o de `paginas_figura` queda sin su corrección (DA-55,
+  punto 9);
+- cada página citada por las pautas, las reglas, el catálogo y las decisiones
+  (`verificaciones`) contiene su fragmento.
+
+### Qué queda en `datos-rag/corpus-v2/`
+
+`datos-rag/` está fuera de git, y se respalda aparte.
+
+| Carpeta | Contenido | ¿Va a la VM? |
+|---|---|---|
+| `crudo/` | La salida de Docling sin tocar: `<nombre>.jsonl`, una línea por página con `pagina_pdf`, `metodo` (`texto` u `ocr`) y `markdown`, y `<nombre>.meta.json`, con el hash del PDF, la versión de Docling y los avisos | No |
+| `revision/<nombre>/` | Para cada página con OCR o de `paginas_figura`, la imagen de la página (`pNNN.png`, 200 dpi) y el borrador: el OCR (`pNNN.ocr.md`) o el texto que sí extrajo Docling (`pNNN.texto.md`) | No |
+| `correcciones/<nombre>/` | Los archivos de corrección, `pNNN.md`. Es trabajo a mano: no se regenera, así que se respalda | No |
+| `procesado/` | `documentos/<nombre>.jsonl`, una línea por página con `corpus_version`, `document_id`, `clave`, `pagina_pdf`, `metodo`, `corregido` y `texto` (Markdown), y `manifiesto.json`, con los metadatos de cada documento, los conteos y el SHA-256 de cada archivo. Es lo que lee la ingesta | **Sí**, es lo único que se copia |
+
+`<nombre>` es el id y la clave del documento (`02-MAN`), o solo el id si no tiene
+clave (`05`).
+
+### Cómo se corrige una página
+
+Toda página con OCR, o de `paginas_figura`, necesita un archivo de corrección.
+También puede tenerlo cualquier página de texto que Docling extrajo mal. La corrección reemplaza la página entera:
+
+```markdown
+---
+pagina_pdf: 43
+revisado: 2026-12-07
+base: imagen renderizada a 200 dpi
+---
+## Verduras y frutas de estación
+
+| Estación | Frutas | Verduras |
+|---|---|---|
+| Otoño | … | … |
+```
+
+Se transcribe desde la imagen `revision/<nombre>/pNNN.png`, usando el borrador
+`pNNN.ocr.md` (o `pNNN.texto.md`) como punto de partida. No se transcribe desde el borrador solo: el OCR
+confunde "0" con "o", ";" con "," y "1/4" con "4/4", y pierde la disposición de las
+tablas. Las tablas van como tablas Markdown, y cada fila después cuenta como una
+oración (DA-55, punto 2). Para que la página corregida entre, se vuelve a correr
+`corpus:procesar`, sin extraer de nuevo.
+
+Una página que no dice nada (una foto sin texto) lleva `sin_texto: true` en el front
+matter y el cuerpo vacío: queda en el corpus como página vacía. Una figura que sí
+aporta (un gráfico con rótulos, una etiqueta anotada) se describe entre corchetes,
+`[Imagen: …]`.
+
+### Encabezados y pies
+
+`corpus:procesar -- --reporte` lista, por documento, las líneas que se repiten en el
+30 % o más de las páginas. Las que son encabezado o pie van como expresión regular en
+`limpieza` del documento, en el manifiesto. Cada patrón se compara con una línea
+entera, y nunca con las filas de una tabla.
+
+### Una versión nueva del corpus
+
+1. Copiar `corpus/corpus-v2.yaml` a `corpus/corpus-v3.yaml`, con su `version`, y
+   cambiar `VERSION_VIGENTE` en `corpus/manifiesto.py`.
+2. Correr `corpus:extraer`.
+3. Copiar las correcciones de la versión anterior que sigan valiendo, si el PDF no
+   cambió.
+4. Corregir las páginas con OCR que falten, y correr `corpus:procesar` hasta que valide.
+
 ## Despliegue en staging
 
 Un push a `staging` dispara `.github/workflows/cd-staging.yml`: corre el CI y, si
@@ -135,6 +235,7 @@ de `nutria-backend`, sección "Staging".
 - Uvicorn
 - SDK de los proveedores de IA: `google-genai` y `openai`
 - pytest y ruff (desarrollo y CI)
+- Docling, con EasyOCR y PyTorch para CPU (solo la extracción del corpus, etapa `corpus`)
 
 ## Repositorios relacionados
 
