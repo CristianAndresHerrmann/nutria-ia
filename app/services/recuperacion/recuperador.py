@@ -48,8 +48,9 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Parametros:
     """Los valores salen de la calibración por recall contra la matriz de T57
-    (`app/rag/calibracion.py`, docs/mediciones-de-recuperacion/, 08/12/2026): 12 de 13
-    pautas DM2 y OBE, y 5 de las 11 pautas GEN en cada grupo. Sin reparto daba 9 de 13.
+    (`app/rag/calibracion.py`, docs/mediciones-de-recuperacion/, 08/12/2026, corpus sin los
+    testimonios de OBE): 13 de 13 pautas DM2 y OBE, y 5 de las 11 pautas GEN en cada grupo.
+    Sin reparto da 11 de 13.
     Sin generales y sin MMR llegaba a 13, pero sin ninguna pauta GEN y sin diversidad, y
     DA-55 pide buscar en las guías propias y en las generales, con MMR. La búsqueda
     híbrida no pasó de 10 de 13 en ninguna combinación."""
