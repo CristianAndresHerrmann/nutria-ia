@@ -37,6 +37,11 @@ class RetrievedFragment(BaseModel):
     organization: str
     year: int
     page: int = Field(description="Página física del PDF (`pagina_pdf`), la que se cita.")
+    section: str | None = Field(
+        default=None,
+        description="Título de la sección de la guía de la que sale (`fragmento.seccion`). Desde la "
+        "`plan_proposal_v12` va en el prompt, para que la IA vea a quién se dirige el fragmento.",
+    )
     url: str
     score: float = Field(description="Similitud coseno con la consulta que lo trajo (1 es idéntico).")
     sentences: list[str] = Field(

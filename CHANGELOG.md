@@ -6,6 +6,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Added
 
+- **`retrieval.fragments[].section` en la respuesta de `POST /plan-proposals`** (T51): la sección de la guía de la que sale el fragmento (`fragmento.seccion`), o `null`. Las dos búsquedas del almacén, densa e híbrida, la traen. Es un campo nuevo y opcional: el backend que no lo conoce lo ignora. Contrato versionado y copia del backend actualizados con `npm run contract:ia:update`.
+- **Las marcas de cita se quitan de los textos de la propuesta** (T51, DA-59). Después de validar la salida, `app/services/citation_marks.py` saca de los seis textos los números entre corchetes (`[1]`, `[1, 2]`), los códigos de fragmento (`[F2]`, `(F2.1)`), los corchetes de ancho completo (`【citation】`), el token interno del proveedor y las notas entre corchetes que hablan de citas o fuentes (`[citation removed]`). Lo demás entre corchetes queda. Un texto que solo tenía marcas es `502 INVALID_PROVIDER_OUTPUT`, como uno vacío. `generation.raw_response` conserva la respuesta sin limpiar. Sobre las propuestas guardadas de T51: con la v10, de 8 de 74 propuestas con marcas a 0; con la v11, de 5 de 80 a 1, una oración entera entre corchetes. El contrato no cambia. Pruebas en `tests/test_citation_marks.py` y `tests/test_plan_proposals.py`.
 - **Recuperación del RAG integrada en la generación del plan** (T49; DA-55, puntos 3 a 6; DA-58). `POST /plan-proposals` recupera fragmentos del corpus, los envía en el prompt y acepta solo citas verificables. Versión del servicio 0.2.0.
   - **Consulta solo con datos estructurados** (`app/services/recuperacion/consultas.py`, `consulta_v1`): las condiciones de tipo `pathology`, `goal_category` y `meal_types`. Nunca `goal`, observaciones ni textos de cocina, trabajo o hábitos (RNF-07). Tres frases fijas por patología y por objetivo: qué priorizar, qué limitar y cómo repartir las comidas pedidas. Sin nada que consultar, `retrieval.status` es `empty`.
   - **Tabla fija de alcances**, con los nombres normalizados (sin mayúsculas ni tildes):
@@ -18,7 +20,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
   - **Recuperador** (`recuperador.py`), con los parámetros de la calibración: 4 fragmentos por consulta (3 de la guía propia y 1 de las generales), 10 en total, umbral de similitud 0,88, MMR con `lambda_mult` 0,7 y sin repetidos. Los fragmentos se presentan como `F1…Fn`, con sus oraciones numeradas.
   - **Calibración** (`app/rag/calibracion.py`, `npm run rag:calibrar`): recall contra la matriz de T57. Con el corpus-v2 ingerido, 13 de 13 pautas DM2 y OBE, 13 fragmentos útiles y 10 pautas generales (5 de 11 en cada grupo). Resultados y veredicto de cada variante (búsqueda híbrida, HybridChunker de Docling, contexto por fragmento, tamaño del fragmento) en `docs/mediciones-de-recuperacion/` de la raíz.
   - **Corpus sin los testimonios de OBE:** la guía de obesidad intercala 43 testimonios de pacientes, que ocupaban fragmentos de la recuperación sin aportar pautas. `corpus:procesar` saca los bloques de `bloques_excluidos` del manifiesto (`corpus/corpus-v2.yaml`), también de las páginas corregidas. El corpus-v2 ingerido pasa de 1.597 a 1.583 fragmentos. **Requiere** volver a correr `npm run corpus:procesar` y `npm run rag:ingesta`.
-  - **Plantilla `plan_proposal_v10`**, la vigente: la v9 más la sección de bibliografía. Solo `situational_diagnosis` y `contextual_recommendations` pueden tener afirmaciones clínicas, y cada una con un fragmento citado; sin fragmentos, ninguna. Cada cita incluye solo las oraciones que respaldan el texto, y los textos no llevan notas ni comentarios sobre las citas (en las pruebas con el proveedor real apareció una nota del modelo dentro del diagnóstico). Los fragmentos orientan las opciones sin cita por opción; si contradicen el contexto, manda el contexto, y un alimento que nombran se usa solo si está en el catálogo. La v9 no cambia.
+  - **Plantilla `plan_proposal_v10`**: la v9 más la sección de bibliografía. Solo `situational_diagnosis` y `contextual_recommendations` pueden tener afirmaciones clínicas, y cada una con un fragmento citado; sin fragmentos, ninguna. Cada cita incluye solo las oraciones que respaldan el texto, y los textos no llevan notas ni comentarios sobre las citas (en las pruebas con el proveedor real apareció una nota del modelo dentro del diagnóstico). Los fragmentos orientan las opciones sin cita por opción; si contradicen el contexto, manda el contexto, y un alimento que nombran se usa solo si está en el catálogo. La v9 no cambia.
   - **Contrato:**
     - `proposal.citations[]` (`field`, `fragment_code`, `sentences`), de 0 a 20;
     - `generation.retrieval` (`status`, `reason`, `corpus_version`, `embedding_model`, `query_version`, `queries`, `duration_ms`, `fragments[]` con título, organismo, año, página, URL, score y oraciones), siempre presente, también en `details.generation` de los errores.
@@ -108,6 +110,31 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Changed
 
+- **Plantilla `plan_proposal_v13`, la vigente** (T51, DA-60). Es la v12 con la regla 11 ampliada: cada opción del desayuno suma una fruta fresca como ítem si no la tiene, con las excepciones de la fruta de postre (opción con fruta, o condición que alcanza a las frutas). Si la opción es una receta, sus `ingredients` dicen si ya tiene fruta. La merienda no cambia. Fuente: el día de ejemplo de MAN p. 20 (PA-GEN-11).
+  - **Medición** (09/12/2026, frente a la corrida del cambio 4 del catálogo):
+    - la fruta en el desayuno pasa de 65,2 % a 99 % (más allá del ruido);
+    - en C8, el desayuno y la merienda completos (PA-OBE-06) pasan de 48,3 % a 71,2 %;
+    - 6 de 204 desayunos suman una fruta a una receta que ya la tenía;
+    - +40 tokens de entrada, con el mismo costo por intento.
+- **Plantilla `plan_proposal_v14`, publicada y no vigente** (T51). Es la v13 con la regla 18 ampliada: si un fragmento dice qué grupos de alimentos lleva una comida, cada opción se arma con todos esos grupos, salvo lo optativo. Se midió el 09/12/2026 para la merienda de C8 (OBE p. 33), y no la cambió: 12 de 27 opciones con fruta, y PA-OBE-06 en 64,8 % (71,2 % con la v13). No se adopta. `AI_PLAN_TEMPLATE` puede elegirla para comparar.
+- **Plantilla `plan_proposal_v12`** (T51). Fue la vigente hasta la v13. Es la v11 con la sección de la guía de cada fragmento.
+  - **Qué cambia:**
+    - Cada fragmento lleva en su encabezado la sección de la guía de la que sale (`Sección: …`).
+    - Una regla nueva, la 20: si la sección o el fragmento limitan una indicación a un grupo de personas (por ejemplo, quienes usan un medicamento) y el contexto no muestra que el paciente pertenezca a ese grupo, la indicación no se cita ni se usa para elegir las opciones.
+    - La v10 y la v11 arman el mismo prompt que antes.
+  - **Por qué:** con la v11, la IA citaba en C2 la oración de DM2 p. 254 "En estas personas, la regularidad en el consumo de comidas…", que está bajo "Consideraciones especiales para personas con DM2 que reciben insulina o sulfonilureas". La aplicaba a cualquier paciente con diabetes, sin ver el sujeto, y la medicación no viaja a la IA.
+  - **Medición** (09/12/2026, frente a la corrida del cambio 3 del catálogo):
+    - la cita de p. 254 baja de 3 de 10 propuestas de C2 a 0;
+    - las demás citas de C2 se mantienen, con 10 de 10 propuestas con cita;
+    - ningún indicador del menú se mueve más allá del ruido;
+    - +90 tokens de entrada por la regla en todos los casos, y hasta +140 por las secciones en los casos con fragmentos, con el mismo costo por intento.
+
+  `AI_PLAN_TEMPLATE` sigue eligiendo otra versión publicada.
+- **Plantilla `plan_proposal_v11`** (T51, DA-59). Fue la vigente hasta la v12. Cambia dos reglas de la v10:
+  - Ningún texto queda vacío: sin fragmentos, `situational_diagnosis` describe la situación del paciente según el contexto y `contextual_recommendations` da recomendaciones prácticas sobre su rutina, sin indicaciones por patología u objetivo. Con la v10, 3 de 80 propuestas con RAG y 20 de 80 sin RAG salían con un texto vacío y se rechazaban.
+  - Las citas van solo en `citations`: los textos no llevan marcas como `[citation]` o `[F2]`, ni notas entre corchetes sobre las citas.
+
+  El contrato no cambia. La medición está en `docs/mediciones-de-generacion/` del repo raíz (08/12/2026, corridas A' y B').
 - **`catalog.foods[].group_code` pasa a ser opcional en `POST /plan-proposals`** (T54; DA-40). El backend deja de ofrecer los grupos que contienen algo excluido para el paciente, y sus alimentos aptos viajan sin grupo. Un `group_code` informado que no está en `food_groups` sigue dando `422`. La plantilla no cambia. Se despliega antes que el backend que lo usa. Contrato versionado y copia del backend actualizados con `npm run contract:ia:update`.
 - Construcción directa de `ContractViolation`, sin el helper delegador `_violation`. Se conservan los mensajes, ubicaciones y orden de las validaciones; prompts, parámetros y contrato sin cambios.
 - **La CI ya no controla el tamaño de la imagen.** El límite de 0,5 GB venía del plan de despliegue en Cloud Run y no aplica al staging en OCI (DA-14; ver `docs/estrategia-de-despliegue.md` en el repo raíz). ONNX Runtime en vez de PyTorch se mantiene.

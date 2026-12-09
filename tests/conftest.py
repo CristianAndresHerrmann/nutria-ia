@@ -54,7 +54,9 @@ DOCUMENTOS = {
 }
 
 
-def candidato(id_: str, documento: str = "13", pagina: int = 43, similitud: float = 0.9, oraciones=None) -> Candidato:
+def candidato(
+    id_: str, documento: str = "13", pagina: int = 43, similitud: float = 0.9, oraciones=None, seccion="Tratamiento"
+) -> Candidato:
     return Candidato(
         fragment_id=id_,
         documento_id=documento,
@@ -62,6 +64,7 @@ def candidato(id_: str, documento: str = "13", pagina: int = 43, similitud: floa
         oraciones=tuple(oraciones or ("Primera oración.", "Segunda oración.", "Tercera oración.")),
         version_corpus="corpus-prueba",
         similitud=similitud,
+        seccion=seccion,
     )
 
 

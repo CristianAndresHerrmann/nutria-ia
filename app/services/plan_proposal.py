@@ -36,6 +36,7 @@ from app.schemas.plan_proposal import (
     PlanProposalResponse,
 )
 from app.schemas.recuperacion import RetrievalInfo
+from app.services.citation_marks import without_citation_marks
 from app.services.recuperacion import Recuperador, desde_solicitud_de_plan
 
 logger = logging.getLogger(__name__)
@@ -88,7 +89,10 @@ async def generate_plan_proposal(
         ]
         raise _error(GenerationErrorCode.invalid_provider_output, generation, violations) from None
 
-    violations = proposal.violations_against(request, fragments)
+    # Las marcas de cita se quitan antes de validar el resto: un texto que solo tenía
+    # marcas queda vacío y es una salida inválida. `raw_response` las conserva.
+    proposal, violations = without_citation_marks(proposal)
+    violations += proposal.violations_against(request, fragments)
     if violations:
         raise _error(GenerationErrorCode.invalid_provider_output, generation, violations)
 
