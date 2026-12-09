@@ -79,6 +79,58 @@ def test_limpiar_solo_saca_lineas_que_coinciden_enteras():
     assert texto == "Ver la Guía de prueba · 3 para más detalle."
 
 
+TESTIMONIO = r'^\**"(?:(?!\n\**").)*?Persona de g[ée]nero[^\n]*$'
+
+
+def test_excluir_bloques_saca_los_testimonios_y_deja_la_guia():
+    texto = (
+        "Planificar las comidas de la semana.\n"
+        '"Me cuesta mi trabajo". Persona de género femenino, docente, 33 años.\n'
+        "Comer despacio contribuye a la saciedad.\n"
+        '**"Siento que mi cuerpo no acompaña".** Persona de género femenino, 39 años.\n'
+        '"El cuerpo de talla grande es un problema para mí:\n'
+        "\n"
+        '- "Físicamente: disnea.\n'
+        '- Todos se relacionan." Persona de género femenino, 31 años.\n'
+        "Tener una jarra de agua disponible."
+    )
+    assert procesar.excluir_bloques(texto, [TESTIMONIO]) == (
+        "Planificar las comidas de la semana.\n"
+        "\n"
+        "Comer despacio contribuye a la saciedad.\n"
+        "\n"
+        "Tener una jarra de agua disponible."
+    )
+
+
+def test_excluir_bloques_no_cruza_una_cita_de_la_guia_sin_atribucion():
+    texto = (
+        '"HTA oculta": valores normales en el consultorio.\n'
+        "Texto de la guía.\n"
+        '"Me cuesta mi trabajo". Persona de género femenino, 33 años.'
+    )
+    assert procesar.excluir_bloques(texto, [TESTIMONIO]) == (
+        '"HTA oculta": valores normales en el consultorio.\nTexto de la guía.'
+    )
+
+
+def test_los_bloques_excluidos_tambien_se_sacan_de_una_pagina_corregida(tmp_path):
+    doc = documento(bloques_excluidos=[TESTIMONIO])
+    correccion(tmp_path, doc.nombre, 2, 'Pauta.\n"Testimonio". Persona de género masculino, 40 años.')
+    paginas, errores = procesar.procesar_documento(
+        doc,
+        crudo((1, "texto", 'Uno.\n"Otro". Persona de género femenino.'), (2, "ocr", "x"), (3, "texto", "Tres")),
+        tmp_path,
+    )
+    assert errores == []
+    assert [p.texto for p in paginas] == ["Uno.", "Pauta.", "Tres"]
+
+
+def test_obe_excluye_los_testimonios(corpus_v2):
+    obe = next(d for d in corpus_v2.documentos if d.clave == "OBE")
+    assert obe.bloques_excluidos == (TESTIMONIO,)
+
+
 # --- Correcciones y validación -------------------------------------------------
 
 

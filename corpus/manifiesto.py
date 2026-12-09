@@ -45,6 +45,9 @@ class Documento:
     # tabla pegada como imagen): como las de OCR, entran solo con su corrección.
     paginas_figura: tuple[int, ...] = ()
     limpieza: tuple[str, ...] = ()
+    # Expresiones regulares de bloques de varias líneas que no son contenido de la guía
+    # (los testimonios de pacientes de OBE). Se aplican a la página ya corregida.
+    bloques_excluidos: tuple[str, ...] = ()
     verificaciones: tuple[Verificacion, ...] = field(default_factory=tuple)
 
     @property
@@ -126,6 +129,7 @@ def _documento(datos: dict) -> Documento:
         paginas_texto_breve=expandir_rangos(datos.get("paginas_texto_breve", [])),
         paginas_figura=expandir_rangos(datos.get("paginas_figura", [])),
         limpieza=tuple(datos.get("limpieza", [])),
+        bloques_excluidos=tuple(datos.get("bloques_excluidos", [])),
         verificaciones=tuple(
             Verificacion(pagina=int(v["pagina"]), contiene=v.get("contiene", ""))
             for v in datos.get("verificaciones", [])

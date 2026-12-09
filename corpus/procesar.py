@@ -10,6 +10,8 @@ Uso, desde la raíz `nutria/`: `npm run corpus:procesar [-- --reporte]`.
 2. Reemplaza cada página que tiene archivo de corrección
    (`correcciones/<nombre>/pNNN.md`) por el texto corregido. Toda página con OCR,
    y toda página de `paginas_figura`, tiene que tenerlo.
+   Después saca de cada página, corregida o no, los `bloques_excluidos` del
+   documento: bloques de varias líneas que no son contenido de la guía.
 3. Valida: están todas las páginas del manifiesto, ninguna página OCR o con
    figuras sin corrección, y cada página citada contiene su fragmento de
    verificación.
@@ -80,6 +82,14 @@ def limpiar(markdown: str, patrones: tuple[str, ...] | list[str]) -> str:
     return html.unescape(texto)
 
 
+def excluir_bloques(texto: str, patrones: tuple[str, ...] | list[str]) -> str:
+    """Saca los bloques que coinciden con un patrón (multilínea: `^` y `$` son inicio y
+    fin de línea, y `.` incluye el salto de línea)."""
+    for patron in patrones:
+        texto = re.sub(patron, "", texto, flags=re.MULTILINE | re.DOTALL)
+    return re.sub(r"\n{3,}", "\n\n", texto).strip()
+
+
 def leer_correccion(ruta: Path, pagina: int) -> str:
     """Devuelve el texto corregido. El archivo empieza con un front matter YAML."""
     contenido = ruta.read_text(encoding="utf-8")
@@ -141,7 +151,8 @@ def procesar_documento(
         ruta = correcciones / doc.nombre / f"p{n:03d}.md"
         if ruta.is_file():
             try:
-                paginas.append(Pagina(n, metodo, True, leer_correccion(ruta, n)))
+                texto = excluir_bloques(leer_correccion(ruta, n), doc.bloques_excluidos)
+                paginas.append(Pagina(n, metodo, True, texto))
             except ErrorDeCorreccion as e:
                 errores.append(f"[{doc.nombre}] {e}")
             continue
@@ -151,7 +162,8 @@ def procesar_documento(
         if n in doc.paginas_figura:
             errores.append(f"[{doc.nombre}] p. {n}: página con figuras sin corrección ({ruta.name})")
             continue
-        paginas.append(Pagina(n, metodo, False, limpiar(fila["markdown"], doc.limpieza)))
+        texto = excluir_bloques(limpiar(fila["markdown"], doc.limpieza), doc.bloques_excluidos)
+        paginas.append(Pagina(n, metodo, False, texto))
 
     por_pagina = {p.pagina_pdf: p for p in paginas}
     for v in doc.verificaciones:

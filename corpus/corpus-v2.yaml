@@ -13,6 +13,9 @@
 #   menos de 80 caracteres corta la extracción, porque puede ser una página imagen.
 # - limpieza: expresiones regulares de encabezados y pies que Docling no quita. Se
 #   comparan con cada línea entera fuera de las tablas.
+# - bloques_excluidos: expresiones regulares de bloques de varias líneas que no son
+#   contenido de la guía y no tienen que recuperarse (los testimonios de pacientes de
+#   OBE). Se aplican a cada página ya corregida, en modo multilínea.
 # - verificaciones: las páginas que citan las pautas, las reglas, el catálogo y las
 #   decisiones, con un fragmento que el texto procesado tiene que contener.
 version: corpus-v2
@@ -235,6 +238,12 @@ documentos:
     # Tablas (pp. 17, 18 y 36 a 41) y el mapa de complicaciones (p. 18) pegados como imagen.
     paginas_figura: [17, 18, [36, 41]]
     limpieza: []
+    # Testimonios de pacientes intercalados en la guía (43, uno o más por página): una
+    # línea que abre con comillas, a veces en negrita, hasta la atribución "Persona de
+    # género…", sin cruzar otra línea que abra con comillas. No son pautas, y ocupaban
+    # fragmentos de la recuperación (T49).
+    bloques_excluidos:
+      - '^\**"(?:(?!\n\**").)*?Persona de g[ée]nero[^\n]*$'
     verificaciones:
       - {pagina: 24, contiene: "intervenciones multicomponente que incluyan terapia nutricional, actividad física e intervenciones comportamentales"}
       - {pagina: 25, contiene: "se contemplen los aspectos socioculturales de la alimentación"}

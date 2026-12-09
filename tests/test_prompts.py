@@ -37,7 +37,7 @@ TEMPLATE_HASHES = {
     # La v8 con el tiempo de la receta como referencia, no como límite (DA-50). No es la vigente.
     "plan_proposal_v9": "92656c2c816d8ea8054b1ce160d8ff518586a48b69cb9006124b6c9432f8a20f",
     # La v9 con la bibliografía recuperada y las afirmaciones clínicas citadas (T49, DA-55). La vigente.
-    "plan_proposal_v10": "a0b857fa5ea1cf9317e60768affa5c7585222bb5f45ec347315beca133089d39",
+    "plan_proposal_v10": "d94e3678dbc1914274376bbed03a7e5c8b05c266815202cb0681ad0cc0116b23",
 }
 
 

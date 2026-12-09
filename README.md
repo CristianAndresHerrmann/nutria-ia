@@ -290,6 +290,10 @@ aporta (un gráfico con rótulos, una etiqueta anotada) se describe entre corche
 `limpieza` del documento, en el manifiesto. Cada patrón se compara con una línea
 entera, y nunca con las filas de una tabla.
 
+Los bloques de varias líneas que no son contenido de la guía (los testimonios de
+pacientes de OBE) van como expresión regular en `bloques_excluidos` del documento. Se
+aplican en modo multilínea a cada página, también a las corregidas.
+
 ### Una versión nueva del corpus
 
 1. Copiar `corpus/corpus-v2.yaml` a `corpus/corpus-v3.yaml`, con su `version`, y
