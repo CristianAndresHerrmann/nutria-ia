@@ -184,6 +184,7 @@ class Recuperador:
                     organization=documento.organismo,
                     year=documento.anio,
                     page=candidato.pagina_pdf,
+                    section=candidato.seccion,
                     url=documento.url,
                     score=round(candidato.similitud, 4),
                     sentences=list(candidato.oraciones),

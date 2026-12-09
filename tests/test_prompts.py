@@ -36,8 +36,16 @@ TEMPLATE_HASHES = {
     "plan_proposal_v8": "57021b50c1603739e6c8fb2c80ae42a6f2336a4328e75a1846518e54d7a67dc4",
     # La v8 con el tiempo de la receta como referencia, no como límite (DA-50). No es la vigente.
     "plan_proposal_v9": "92656c2c816d8ea8054b1ce160d8ff518586a48b69cb9006124b6c9432f8a20f",
-    # La v9 con la bibliografía recuperada y las afirmaciones clínicas citadas (T49, DA-55). La vigente.
+    # La v9 con la bibliografía recuperada y las afirmaciones clínicas citadas (T49, DA-55). No es la vigente.
     "plan_proposal_v10": "d94e3678dbc1914274376bbed03a7e5c8b05c266815202cb0681ad0cc0116b23",
+    # La v10 sin textos vacíos cuando no hay fragmentos y sin marcas de cita en los textos (T51, DA-59). No es la vigente.
+    "plan_proposal_v11": "1a61d87adca2bce9c8562309a46d95dc51c8db29b49a0f7189b9b9c49d6cf5f1",
+    # La v11 con la sección de cada fragmento y sin indicaciones para un grupo que el contexto no confirma (T51). No es la vigente.
+    "plan_proposal_v12": "b4d1b55618c7aba9b33c6cc822147bd42b0bef0b07e103ac4ec658dfa884decd",
+    # La v12 con una fruta fresca como ítem en cada opción del desayuno que no la tenga (T51, PA-GEN-11). La vigente.
+    "plan_proposal_v13": "3c46231cde088143f406a94a95f92136788b9611f179d4a737f5e84d3f6b1dcf",
+    # La v13 con cada comida armada con los grupos que un fragmento dice que lleva (T51). Medida, no se adopta.
+    "plan_proposal_v14": "fdc0d4f0e46f50b491340605788881e2e62f7a9c698ca2cc94e7278777689248",
 }
 
 
@@ -72,7 +80,7 @@ def test_la_vigente_pide_orientar_la_propuesta_al_objetivo_y_lleva_el_objetivo_e
 
     prompt = render_plan_prompt(request)
 
-    assert PLAN_PROPOSAL_TEMPLATE_VERSION == "plan_proposal_v10"
+    assert PLAN_PROPOSAL_TEMPLATE_VERSION == "plan_proposal_v13"
     assert 'Si figura "goal"' in prompt
     assert '"goal": "Ordenar las comidas de la semana"' in prompt
 
@@ -167,6 +175,77 @@ def test_la_vigente_limita_lo_clinico_a_dos_textos_con_cita():
     assert "manda el contexto" in prompt
     assert '"citations": [' in prompt
     assert NO_FRAGMENTS in prompt
+
+
+def test_la_v11_pide_textos_sin_vaciar_y_sin_marcas_de_cita():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    prompt = render_plan_prompt(request, "plan_proposal_v11")
+
+    assert uses_fragments("plan_proposal_v11")
+    assert "Ningún texto queda vacío, haya fragmentos o no." in prompt
+    assert 'marcas de cita como "[citation]"' in prompt
+    assert NO_FRAGMENTS in prompt
+
+
+SECTIONED = FRAGMENT.model_copy(
+    update={"page": 254, "section": "Consideraciones especiales para personas con DM2\nque reciben insulina"}
+)
+UNSECTIONED = FRAGMENT.model_copy(update={"code": "F2"})
+
+
+def test_la_v12_muestra_la_seccion_de_cada_fragmento_y_la_v11_no():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    v12 = render_plan_prompt(request, "plan_proposal_v12", [SECTIONED, UNSECTIONED])
+    v11 = render_plan_prompt(request, "plan_proposal_v11", [SECTIONED, UNSECTIONED])
+
+    assert uses_fragments("plan_proposal_v12")
+    assert (
+        "F1 · Guía DM2 (Ministerio de Salud de la Nación, 2019), p. 254 · "
+        "Sección: Consideraciones especiales para personas con DM2 que reciben insulina\n"
+    ) in v12
+    # Un fragmento sin sección lleva el encabezado de antes.
+    assert "F2 · Guía DM2 (Ministerio de Salud de la Nación, 2019), p. 251\n" in v12
+    assert "limitan una indicación a un grupo de personas" in v12
+    assert "$fragments" not in v12
+    assert "Sección:" not in v11
+    assert "F1 · Guía DM2 (Ministerio de Salud de la Nación, 2019), p. 254\n" in v11
+
+
+def test_la_v12_sin_fragmentos_lo_dice_como_las_anteriores():
+    prompt = render_plan_prompt(PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE), "plan_proposal_v12")
+
+    assert NO_FRAGMENTS in prompt
+    assert "Ningún texto queda vacío, haya fragmentos o no." in prompt
+
+
+def test_la_v13_suma_la_fruta_del_desayuno_con_las_excepciones_del_postre():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    v13 = render_plan_prompt(request, "plan_proposal_v13", [SECTIONED])
+    v12 = render_plan_prompt(request, "plan_proposal_v12", [SECTIONED])
+
+    assert uses_fragments("plan_proposal_v13")
+    assert "Lo mismo en cada opción del desayuno: sumá una fruta fresca como ítem, con las mismas excepciones." in v13
+    assert 'Si la opción es una receta, sus "ingredients" dicen si ya tiene fruta.' in v13
+    assert "En cada opción del almuerzo y de la cena, sumá como ítem una fruta fresca de postre" in v13
+    assert "Sección: Consideraciones especiales" in v13
+    assert "opción del desayuno" not in v12
+
+
+def test_la_v14_arma_cada_comida_con_los_grupos_que_dice_un_fragmento_salvo_lo_optativo():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    v14 = render_plan_prompt(request, "plan_proposal_v14", [SECTIONED])
+    v13 = render_plan_prompt(request, "plan_proposal_v13", [SECTIONED])
+
+    assert uses_fragments("plan_proposal_v14")
+    assert "Si un fragmento dice qué grupos de alimentos lleva una comida" in v14
+    assert "armá cada opción de esa comida con todos esos grupos" in v14
+    assert 'Lo que el fragmento presenta como optativo ("se pueden incluir") no hace falta sumarlo.' in v14
+    assert "Lo mismo en cada opción del desayuno" in v14
+    assert "qué grupos de alimentos lleva una comida" not in v13
 
 
 def test_solo_la_v10_lleva_bibliografia_y_la_v9_queda_igual():

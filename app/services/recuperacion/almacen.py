@@ -50,6 +50,7 @@ class Candidato:
     oraciones: tuple[str, ...]
     version_corpus: str
     similitud: float
+    seccion: str | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,7 @@ class AlmacenPG:
                 oraciones=tuple(documento.metadata["oraciones"]),
                 version_corpus=documento.metadata["version_corpus"],
                 similitud=1.0 - float(distancia),
+                seccion=documento.metadata.get("seccion"),
             )
             for documento, distancia in resultados
         ]
@@ -151,7 +153,7 @@ class AlmacenPG:
         palabras de la consulta unidas por OR."""
         filtro = "AND alcance = ANY(:alcances)" if alcances is not None else ""
         columnas = (
-            "id::text AS id, documento_id, pagina_pdf, oraciones, version_corpus, "
+            "id::text AS id, documento_id, pagina_pdf, oraciones, version_corpus, seccion, "
             "1 - (embedding <=> CAST(:vector AS vector)) AS similitud"
         )
         consulta_ts = "to_tsquery(config_ts, replace(plainto_tsquery(config_ts, :texto)::text, ' & ', ' | '))"
@@ -185,6 +187,7 @@ class AlmacenPG:
                 oraciones=tuple(filas[id_]["oraciones"]),
                 version_corpus=filas[id_]["version_corpus"],
                 similitud=float(filas[id_]["similitud"]),
+                seccion=filas[id_]["seccion"],
             )
             for id_ in elegidos
         ]

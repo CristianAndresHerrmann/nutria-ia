@@ -1539,6 +1539,18 @@
             "title": "Score",
             "type": "number"
           },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Título de la sección de la guía de la que sale (`fragmento.seccion`). Desde la `plan_proposal_v12` va en el prompt, para que la IA vea a quién se dirige el fragmento.",
+            "title": "Section"
+          },
           "sentences": {
             "description": "Las oraciones numeradas, en orden: la oración N es el elemento N-1.",
             "items": {

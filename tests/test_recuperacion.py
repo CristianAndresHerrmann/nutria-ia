@@ -203,11 +203,12 @@ def test_corta_en_el_total_con_varias_patologias():
     assert len(info.fragments) == 3
 
 
-def test_cada_fragmento_lleva_obra_pagina_y_oraciones():
+def test_cada_fragmento_lleva_obra_pagina_seccion_y_oraciones():
     info = recuperar(recuperador_falso(), DatosDeConsulta(patologias=("Celiaquía",)))
 
     fragmento = next(f for f in info.fragments if f.fragment_id == "cel-1")
     assert (fragmento.document_id, fragmento.page, fragmento.year) == ("13", 43, 2016)
+    assert fragmento.section == "Tratamiento"
     assert fragmento.title == "Guía de práctica clínica sobre enfermedad celíaca"
     assert fragmento.sentences == ["Primera oración.", "Segunda oración.", "Tercera oración."]
     assert info.embedding_model == "intfloat/multilingual-e5-small@614241f"

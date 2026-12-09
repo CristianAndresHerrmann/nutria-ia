@@ -62,13 +62,16 @@ def test_con_el_corpus_ingerido_devuelve_fragmentos_con_metadatos_y_oraciones():
     async def probar(almacen):
         estado = await almacen.estado()
         if not estado.fragmentos:
-            return estado, [], {}
+            return estado, [], {}, []
         vector = np.full(DIMENSIONES, 1 / np.sqrt(DIMENSIONES)).tolist()
         candidatos = await almacen.buscar(vector, "", ("diabetes", "general"), Busqueda(k=4, fetch_k=20, lambda_mult=0.7))
+        hibridos = await almacen.buscar(
+            vector, "comidas diarias", ("diabetes",), Busqueda(k=4, fetch_k=20, lambda_mult=0.7, hibrida=True)
+        )
         documentos = await almacen.documentos({c.documento_id for c in candidatos})
-        return estado, candidatos, documentos
+        return estado, candidatos, documentos, hibridos
 
-    estado, candidatos, documentos = correr(probar)
+    estado, candidatos, documentos, hibridos = correr(probar)
     if not estado.fragmentos:
         pytest.skip("nutria_rag sin fragmentos: correr `npm run rag:ingesta`")
 
@@ -79,6 +82,9 @@ def test_con_el_corpus_ingerido_devuelve_fragmentos_con_metadatos_y_oraciones():
         assert c.pagina_pdf >= 1
         assert c.oraciones and all(isinstance(o, str) for o in c.oraciones)
         assert documentos[c.documento_id].titulo
+    # Las dos búsquedas traen la sección de la guía, que la v12 muestra en el prompt.
+    assert all(c.seccion is None or isinstance(c.seccion, str) for c in candidatos + hibridos)
+    assert any(c.seccion for c in candidatos) and any(c.seccion for c in hibridos)
 
 
 @pytest.mark.skipif(not (DIRECTORIO_MODELO / "model.onnx").is_file(), reason="Sin el modelo de embeddings")

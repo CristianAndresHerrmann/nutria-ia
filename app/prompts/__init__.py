@@ -3,7 +3,9 @@
 Cada versión es un archivo en templates/ que no se edita una vez publicado: un
 cambio de texto es una versión nueva. tests/test_prompts.py guarda el hash de cada
 una y falla si el texto cambia sin cambiar la versión. Desde la v10 la plantilla lleva
-también `$fragments`, la bibliografía que trae la recuperación (DA-55).
+también `$fragments`, la bibliografía que trae la recuperación (DA-55). Desde la v12 lleva
+`$fragments_with_sections`: la misma bibliografía con la sección de la guía de cada
+fragmento (T51), para que la IA vea a quién se dirige lo que dice.
 """
 
 from collections.abc import Sequence
@@ -17,7 +19,7 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 # La versión por defecto. AI_PLAN_TEMPLATE elige otra publicada, para comparar
 # plantillas sin desplegar código (T41); la traza registra la que se usó.
-PLAN_PROPOSAL_TEMPLATE_VERSION = "plan_proposal_v10"
+PLAN_PROPOSAL_TEMPLATE_VERSION = "plan_proposal_v13"
 
 # Lo que dice la sección de bibliografía cuando no hay fragmentos (vacía, deshabilitada
 # o caída): la plantilla pide entonces la regla de la v9, sin afirmaciones clínicas.
@@ -36,19 +38,24 @@ def require_template(version: str) -> str:
 
 
 def uses_fragments(version: str) -> bool:
-    """Si la plantilla lleva la bibliografía recuperada (desde la v10, DA-55). Con una
-    anterior no se recupera nada: el prompt no tendría dónde mostrarlo."""
-    return "$fragments" in load_template(version)
+    """Si la plantilla lleva la bibliografía recuperada (desde la v10, DA-55), con sección o
+    sin ella. Con una anterior no se recupera nada: el prompt no tendría dónde mostrarlo."""
+    template = load_template(version)
+    return "$fragments" in template or "$fragments_with_sections" in template
 
 
-def render_fragments(fragments: Sequence[RetrievedFragment]) -> str:
+def render_fragments(fragments: Sequence[RetrievedFragment], sections: bool = False) -> str:
     """Cada fragmento con su código, su obra y su página, y sus oraciones numeradas
-    (`F3.1`, `F3.2`…), las mismas que ve el profesional en la cita."""
+    (`F3.1`, `F3.2`…), las mismas que ve el profesional en la cita. Con `sections`, el
+    encabezado suma la sección de la guía, si el fragmento la tiene."""
     if not fragments:
         return NO_FRAGMENTS
     blocks = []
     for fragment in fragments:
-        lines = [f"{fragment.code} · {fragment.title} ({fragment.organization}, {fragment.year}), p. {fragment.page}"]
+        header = f"{fragment.code} · {fragment.title} ({fragment.organization}, {fragment.year}), p. {fragment.page}"
+        if sections and fragment.section:
+            header += f" · Sección: {' '.join(fragment.section.split())}"
+        lines = [header]
         lines += [
             f"{fragment.code}.{number} {' '.join(sentence.split())}"
             for number, sentence in enumerate(fragment.sentences, start=1)
@@ -63,6 +70,10 @@ def render_plan_prompt(
     fragments: Sequence[RetrievedFragment] = (),
 ) -> str:
     # `substitute` ignora las claves que la plantilla no usa: hasta la v9 no hay
-    # `$fragments`, y el prompt queda igual que antes.
+    # bibliografía, y la v10 y la v11 la muestran sin secciones, como antes.
     template = Template(load_template(version))
-    return template.substitute(context=request.model_dump_json(indent=2), fragments=render_fragments(fragments))
+    return template.substitute(
+        context=request.model_dump_json(indent=2),
+        fragments=render_fragments(fragments),
+        fragments_with_sections=render_fragments(fragments, sections=True),
+    )

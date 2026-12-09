@@ -93,7 +93,7 @@ def test_la_respuesta_informa_la_version_de_plantilla_y_los_datos_de_la_generaci
 
     generation = post(payload()).json()["generation"]
 
-    assert generation["template_version"] == "plan_proposal_v10"
+    assert generation["template_version"] == "plan_proposal_v13"
     assert generation["provider"] == "fake"
     assert generation["model"] == "fake-deterministic"
     assert generation["duration_ms"] >= 0
@@ -256,7 +256,7 @@ def test_salida_que_no_respeta_el_esquema_da_error_controlado(raw):
     assert error["code"] == "INVALID_PROVIDER_OUTPUT"
     assert error["details"]["errors"]
     assert error["details"]["generation"]["raw_response"] == raw
-    assert error["details"]["generation"]["template_version"] == "plan_proposal_v10"
+    assert error["details"]["generation"]["template_version"] == "plan_proposal_v13"
 
 
 def set_item(proposal, item):
@@ -398,6 +398,37 @@ def test_una_cita_valida_se_acepta():
     assert len(response.json()["proposal"]["citations"]) == 2
 
 
+def test_las_marcas_de_cita_se_quitan_del_texto_y_quedan_en_la_respuesta_cruda():
+    proposal = valid_proposal()
+    proposal["situational_diagnosis"] = "Tiene diabetes tipo 2. [citation removed]"
+    proposal["contextual_recommendations"] = "Elegí cereales integrales. [1]"
+    proposal["citations"] = [cite("F1", [1])]
+    use_provider(StubProvider(json.dumps(proposal)))
+
+    body = post(payload()).json()
+
+    assert body["proposal"]["situational_diagnosis"] == "Tiene diabetes tipo 2."
+    assert body["proposal"]["contextual_recommendations"] == "Elegí cereales integrales."
+    assert len(body["proposal"]["citations"]) == 1
+    assert "[citation removed]" in body["generation"]["raw_response"]
+
+
+def test_un_texto_con_solo_marcas_de_cita_da_error_controlado():
+    proposal = valid_proposal()
+    proposal["contextual_recommendations"] = "[citation omitted]"
+    use_provider(StubProvider(json.dumps(proposal)))
+
+    response = post(payload())
+
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_PROVIDER_OUTPUT"
+    assert {
+        "loc": ["contextual_recommendations"],
+        "msg": "Texto vacío después de quitar las marcas de cita",
+    } in error["details"]["errors"]
+
+
 @pytest.mark.parametrize(
     ("citation", "loc", "msg"),
     [
@@ -503,7 +534,7 @@ def test_con_rag_deshabilitado_se_genera_con_la_misma_plantilla_sin_recuperar():
 
     generation = post(payload()).json()["generation"]
 
-    assert generation["template_version"] == "plan_proposal_v10"
+    assert generation["template_version"] == "plan_proposal_v13"
     assert generation["retrieval"]["status"] == "disabled"
     assert almacen.busquedas == []
     assert "No hay fragmentos para esta propuesta." in provider.prompts[-1]
