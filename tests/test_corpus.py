@@ -373,12 +373,38 @@ def test_procesar_no_escribe_nada_si_falta_una_correccion(tmp_path, capsys):
     assert "página con OCR sin corrección" in capsys.readouterr().out
 
 
-# --- Manifiesto versionado del corpus v2 ------------------------------------------
+# --- Manifiestos versionados del corpus v2 y v3 -----------------------------------
 
 
 @pytest.fixture(scope="module")
 def corpus_v2():
+    return mf.cargar(mf.DIRECTORIO_MANIFIESTOS / "corpus-v2.yaml")
+
+
+@pytest.fixture(scope="module")
+def corpus_v3():
     return mf.cargar()
+
+
+def test_el_vigente_es_el_v3_con_las_guias_de_poblaciones(corpus_v2, corpus_v3):
+    """T79 (DA-65): el v2 sin cambios más embarazo, lactancia y personas mayores."""
+    assert mf.VERSION_VIGENTE == corpus_v3.version == "corpus-v3"
+    assert corpus_v3.documentos[: len(corpus_v2.documentos)] == corpus_v2.documentos
+    nuevos = {d.nombre: d.alcance for d in corpus_v3.documentos[len(corpus_v2.documentos):]}
+    assert nuevos == {"17-EMB": "embarazo", "18-EMBUY": "embarazo", "18L-LAC": "lactancia", "19-PM": "personas_mayores"}
+    assert corpus_v3.total_paginas == 521
+    assert not any(d.paginas_ocr for d in corpus_v3.documentos if d.nombre in nuevos)
+
+
+def test_las_poblaciones_de_la_consulta_tienen_su_alcance_en_el_corpus(corpus_v3):
+    from app.services.recuperacion.consultas import (
+        ALCANCES_POR_OBJETIVO,
+        ALCANCES_POR_POBLACION,
+    )
+
+    alcances = {d.alcance for d in corpus_v3.documentos}
+    pedidos = {a for tabla in (ALCANCES_POR_POBLACION, ALCANCES_POR_OBJETIVO) for t in tabla.values() for a in t}
+    assert pedidos <= alcances
 
 
 def test_el_corpus_v2_tiene_13_documentos_y_469_paginas(corpus_v2):
@@ -398,10 +424,12 @@ def test_las_paginas_ocr_de_los_demas_documentos(corpus_v2):
     assert ocr == {"GAPA": [28, 29, 30], "DM2": [244], "HTA": [7], "OBE": [29, 30, 31, 33]}
 
 
-def test_manifiesto_coherente(corpus_v2):
-    nombres = [d.nombre for d in corpus_v2.documentos]
+@pytest.mark.parametrize("version", ["corpus-v2", "corpus-v3"])
+def test_manifiesto_coherente(version):
+    corpus = mf.cargar(mf.DIRECTORIO_MANIFIESTOS / f"{version}.yaml")
+    nombres = [d.nombre for d in corpus.documentos]
     assert len(set(nombres)) == len(nombres)
-    for d in corpus_v2.documentos:
+    for d in corpus.documentos:
         assert re.fullmatch(r"[0-9a-f]{64}", d.sha256), d.nombre
         assert set(d.paginas_ocr) <= set(d.paginas), d.nombre
         assert set(d.paginas_texto_breve) <= set(d.paginas) - set(d.paginas_ocr), d.nombre

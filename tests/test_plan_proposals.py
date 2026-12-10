@@ -196,7 +196,12 @@ def test_composicion_esperada_e_ingredientes_son_opcionales_y_llegan_al_proveedo
         pytest.param(lambda body: body["catalog"]["foods"][0].update(code="A 1"), id="codigo-con-espacio"),
         pytest.param(lambda body: body.update(goal="   "), id="objetivo-vacio"),
         pytest.param(lambda body: body.update(goal="x" * 501), id="objetivo-demasiado-largo"),
-        pytest.param(lambda body: body.update(goal_category="gain_muscle"), id="categoria-de-objetivo-desconocida"),
+        pytest.param(lambda body: body.update(goal_categories=["bajar"]), id="categoria-de-objetivo-desconocida"),
+        pytest.param(lambda body: body.update(goal_categories=["other", "other"]), id="categoria-de-objetivo-repetida"),
+        pytest.param(lambda body: body.update(goal_category="other"), id="categoria-de-objetivo-unica-vieja"),
+        pytest.param(lambda body: body.update(population=["adult"]), id="poblacion-desconocida"),
+        pytest.param(lambda body: body.update(population=["pregnancy", "pregnancy"]), id="poblacion-repetida"),
+        pytest.param(lambda body: body.update(population=["2026-08-01"]), id="poblacion-con-fecha"),
         pytest.param(lambda body: body["cooking"].update(minutes_per_day=0), id="minutos-por-dia-cero"),
         pytest.param(lambda body: body["cooking"].update(minutes_per_day=1441), id="minutos-por-dia-de-mas"),
         pytest.param(lambda body: body["cooking"].update(has_grill=True), id="equipo-no-declarado"),
@@ -356,7 +361,7 @@ def test_la_respuesta_trae_la_recuperacion_y_el_simulado_cita_un_fragmento_envia
 
     retrieval = body["generation"]["retrieval"]
     assert retrieval["status"] == "ok"
-    assert retrieval["query_version"] == "consulta_v1"
+    assert retrieval["query_version"] == "consulta_v3"
     assert retrieval["corpus_version"] == "corpus-prueba"
     codes = [fragment["code"] for fragment in retrieval["fragments"]]
     assert codes == [f"F{n}" for n in range(1, len(codes) + 1)]

@@ -9,12 +9,17 @@ recuperación se evalúa aparte de la generación, sin llamar a ningún proveedo
   su objetivo (OBE: `lose_weight`), con las cuatro comidas, traen algún fragmento de una
   de esas páginas. Además se cuentan los fragmentos útiles: los de páginas citadas.
 - **Pautas generales (GEN), aparte.** Valen para cualquier paciente y citan la GAPA y su
-  Manual (documentos `general`): se cuenta cuántas trae cada grupo. No entran en el
-  recall de DA-55, pero muestran qué se pierde si los generales quedan afuera.
-- **Barrido.** k por consulta, reparto con los generales, umbral, peso de MMR y búsqueda
-  híbrida, con el `Recuperador` y el almacén reales sobre `nutria_rag`, ordenado por
-  recall, después por fragmentos útiles y después por umbral (uno más alto deja afuera
-  más fragmentos poco parecidos). La configuración vigente (`Parametros`) se decide con
+  Manual (documentos `general`): se cuenta cuántas trae cada grupo. Desde `consulta_v2`
+  (T79, DA-63) hay además un grupo `GEN`, un paciente sin patología, objetivo con guía ni
+  restricciones, que solo tiene las consultas de base: su recall es el de las pautas GEN.
+- **Poblaciones, aparte** (`consulta_v3`, corpus v3; T79, DA-64 y DA-65). Persona mayor,
+  embarazo y lactancia no tienen pautas en la matriz de T57: se cuenta cuántos de los
+  fragmentos traídos son de las guías de su alcance. No entran en el recall.
+- **Barrido.** k por consulta, reparto con los generales, umbral, peso de MMR, búsqueda
+  híbrida y cupo de las consultas de base, con el `Recuperador` y el almacén reales sobre
+  `nutria_rag`, ordenado por recall DM2 y OBE, después por pautas GEN en todos los grupos,
+  después por fragmentos útiles y después por umbral (uno más alto deja afuera más
+  fragmentos poco parecidos). La configuración vigente (`Parametros`) se decide con
   esa tabla y queda en el código: el comando la mide, no la cambia.
 - **Fragmentados alternativos** (`--fragmentos <jsonl>`): el `HybridChunker` de Docling o
   el contexto generado por fragmento se comparan contra el corpus ingerido con el mismo
@@ -44,7 +49,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.rag.embeddings import MODELO_EMBEDDINGS, E5Embeddings
-from app.schemas.plan_proposal import GoalCategory
+from app.schemas.plan_proposal import GoalCategory, Population
 from app.services.recuperacion.almacen import (
     AlmacenPG,
     Busqueda,
@@ -97,18 +102,30 @@ PAUTAS_GEN = (
     Pauta("PA-GEN-11", "02", (19, 20)),
 )
 
-# Qué consulta cada grupo de pautas: los datos estructurados que traería un paciente.
+# Qué consulta cada grupo de pautas: los datos estructurados que traería un paciente. `GEN`
+# no trae nada propio: solo las consultas de base, contra las pautas GEN.
 GRUPOS = {
     "DM2": DatosDeConsulta(patologias=("Diabetes",)),
-    "OBE": DatosDeConsulta(goal_category=GoalCategory.LOSE_WEIGHT),
+    "OBE": DatosDeConsulta(goal_categories=(GoalCategory.LOSE_WEIGHT,)),
+    "GEN": DatosDeConsulta(),
 }
 
+# Cada población: sus datos de consulta y los documentos de su alcance (corpus v3).
+POBLACIONES = {
+    "PM": (DatosDeConsulta(population=(Population.OLDER_ADULT,)), ("19",)),
+    "EMB": (DatosDeConsulta(population=(Population.PREGNANCY,)), ("17", "18")),
+    "LAC": (DatosDeConsulta(population=(Population.LACTATION,)), ("18L",)),
+}
+
+# La híbrida (RRF) no pasó de 10 de 13 en ninguna combinación de T49 (DA-58), ni k = 2:
+# quedan afuera para que el barrido con el cupo de base siga siendo corto.
 GRILLA = {
-    "k_por_consulta": (2, 3, 4),
+    "k_por_consulta": (3, 4),
     "k_general": (None, 0, 1, 2),
     "umbral": (0.0, 0.86, 0.87, 0.88, 0.89, 0.90),
-    "lambda_mult": (0.3, 0.5, 0.7, 1.0),
-    "hibrida": (False, True),
+    "lambda_mult": (0.5, 0.7, 1.0),
+    "hibrida": (False,),
+    "cupo_base": (None, 0, 3, 4, 5),
 }
 
 
@@ -127,7 +144,7 @@ def _cubiertas(pautas, traidos: set[tuple[str, int]]) -> list[str]:
 
 def evaluar(grupo: str, fragmentos: list[tuple[str, int]]) -> ResultadoGrupo:
     """`fragmentos`: (documento, página) de cada fragmento recuperado para el grupo."""
-    pautas = [p for p in PAUTAS if p.id.startswith(f"PA-{grupo}-")]
+    pautas = [p for p in (*PAUTAS, *PAUTAS_GEN) if p.id.startswith(f"PA-{grupo}-")]
     traidos = set(fragmentos)
     citadas = {(p.documento_id, pagina) for p in pautas for pagina in p.paginas}
     utiles = sum(1 for f in fragmentos if f in citadas)
@@ -136,40 +153,55 @@ def evaluar(grupo: str, fragmentos: list[tuple[str, int]]) -> ResultadoGrupo:
     )
 
 
-async def medir(recuperador: Recuperador) -> dict[str, ResultadoGrupo]:
-    resultados = {}
-    for grupo, datos in GRUPOS.items():
-        info = await recuperador.recuperar(datos)
-        if info.status not in ("ok", "empty"):
-            raise RuntimeError(f"La recuperación no está disponible ({info.status}, {info.reason})")
-        resultados[grupo] = evaluar(grupo, [(f.document_id, f.page) for f in info.fragments])
-    return resultados
+async def _traidos(recuperador: Recuperador, datos: DatosDeConsulta) -> list[tuple[str, int]]:
+    info = await recuperador.recuperar(datos)
+    if info.status not in ("ok", "empty"):
+        raise RuntimeError(f"La recuperación no está disponible ({info.status}, {info.reason})")
+    return [(f.document_id, f.page) for f in info.fragments]
 
 
-def _fila(parametros: Parametros, resultados: dict[str, ResultadoGrupo]) -> dict:
+async def medir(recuperador: Recuperador) -> tuple[dict[str, ResultadoGrupo], dict[str, int]]:
+    """Los resultados por grupo de pautas y, por población, cuántos fragmentos traídos son
+    de las guías de su alcance."""
+    resultados = {grupo: evaluar(grupo, await _traidos(recuperador, datos)) for grupo, datos in GRUPOS.items()}
+    poblaciones = {}
+    for grupo, (datos, documentos) in POBLACIONES.items():
+        poblaciones[grupo] = sum(1 for documento, _ in await _traidos(recuperador, datos) if documento in documentos)
+    return resultados, poblaciones
+
+
+# Los grupos cuyo recall es el de DA-55 (las guías propias). `GEN` cuenta en `gen`.
+_GRUPOS_CON_GUIA = ("DM2", "OBE")
+
+
+def _fila(parametros: Parametros, medicion: tuple[dict[str, ResultadoGrupo], dict[str, int]]) -> dict:
+    resultados, poblaciones = medicion
     return {
         "parametros": dataclasses.asdict(parametros),
-        "recall": sum(len(r.cubiertas) for r in resultados.values()),
-        "utiles": sum(r.utiles for r in resultados.values()),
+        "recall": sum(len(resultados[g].cubiertas) for g in _GRUPOS_CON_GUIA if g in resultados),
+        "utiles": sum(r.utiles for g, r in resultados.items() if g in _GRUPOS_CON_GUIA),
         "gen": sum(len(r.gen_cubiertas) for r in resultados.values()),
         "grupos": {g: dataclasses.asdict(r) for g, r in resultados.items()},
+        "poblacion": sum(poblaciones.values()),
+        "poblaciones": poblaciones,
     }
 
 
 def _orden(fila: dict) -> tuple:
-    return (fila["recall"], fila["utiles"], fila["parametros"]["umbral"])
+    return (fila["recall"], fila["gen"], fila["utiles"], fila["poblacion"], fila["parametros"]["umbral"])
 
 
 async def barrer(recuperador: Recuperador, base: Parametros) -> list[dict]:
     filas = []
-    for k, k_general, umbral, lambda_mult, hibrida in itertools.product(*GRILLA.values()):
+    for k, k_general, umbral, lambda_mult, hibrida, cupo_base in itertools.product(*GRILLA.values()):
         # La híbrida fusiona por RRF, sin MMR: el peso no cambia nada.
         if hibrida and lambda_mult != GRILLA["lambda_mult"][0]:
             continue
         if k_general is not None and k_general >= k:
             continue
         parametros = dataclasses.replace(
-            base, k_por_consulta=k, k_general=k_general, umbral=umbral, lambda_mult=lambda_mult, hibrida=hibrida
+            base, k_por_consulta=k, k_general=k_general, umbral=umbral, lambda_mult=lambda_mult, hibrida=hibrida,
+            cupo_base=cupo_base,
         )
         recuperador.parametros = parametros
         filas.append(_fila(parametros, await medir(recuperador)))
@@ -260,18 +292,22 @@ def _cargar_alternativo(ruta: Path, embeddings: E5Embeddings) -> list[FragmentoE
 
 
 def _tabla(filas: list[dict], n: int = 15) -> str:
+    grupos = list(GRUPOS)
     lineas = [
-        "| k | generales | umbral | lambda | híbrida | DM2 | OBE | recall | útiles | GEN en DM2 · OBE |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| k | generales | cupo base | umbral | lambda | híbrida | "
+        + " | ".join(grupos)
+        + f" | recall | útiles | GEN en {' · '.join(grupos)} | de su guía en {' · '.join(POBLACIONES)} |",
+        "|---|---|---|---|---|---|" + "---|" * len(grupos) + "---|---|---|---|",
     ]
     for fila in filas[:n]:
         p, g = fila["parametros"], fila["grupos"]
+        celdas = " | ".join(f"{len(g[x]['cubiertas'])}/{g[x]['total']} ({g[x]['utiles']})" for x in grupos)
+        gen = " · ".join(str(len(g[x]["gen_cubiertas"])) for x in grupos)
         lineas.append(
-            f"| {p['k_por_consulta']} | {'—' if p['k_general'] is None else p['k_general']} | {p['umbral']} | {p['lambda_mult']} | {'sí' if p['hibrida'] else 'no'} "
-            f"| {len(g['DM2']['cubiertas'])}/{g['DM2']['total']} ({g['DM2']['utiles']}) "
-            f"| {len(g['OBE']['cubiertas'])}/{g['OBE']['total']} ({g['OBE']['utiles']}) "
-            f"| {fila['recall']}/{len(PAUTAS)} | {fila['utiles']} "
-            f"| {len(g['DM2']['gen_cubiertas'])} · {len(g['OBE']['gen_cubiertas'])} de {len(PAUTAS_GEN)} |"
+            f"| {p['k_por_consulta']} | {'—' if p['k_general'] is None else p['k_general']} "
+            f"| {'—' if p['cupo_base'] is None else p['cupo_base']} | {p['umbral']} | {p['lambda_mult']} "
+            f"| {'sí' if p['hibrida'] else 'no'} | {celdas} | {fila['recall']}/{len(PAUTAS)} | {fila['utiles']} "
+            f"| {gen} de {len(PAUTAS_GEN)} | {' · '.join(str(fila['poblaciones'][x]) for x in POBLACIONES)} |"
         )
     return "\n".join(lineas)
 
@@ -342,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{resultado['corpus_version']}, {resultado['fragmentos']} fragmentos, {MODELO_EMBEDDINGS}, {QUERY_VERSION}")
     print(
         f"Parámetros vigentes {vigente['parametros']}: recall {vigente['recall']}/{len(PAUTAS)}, "
-        f"útiles {vigente['utiles']}, GEN {vigente['gen']}"
+        f"útiles {vigente['utiles']}, GEN {vigente['gen']}, de su guía {vigente['poblaciones']}"
     )
     print(_tabla(resultado["barrido"], args.filas))
     for nombre, fila in resultado.get("comparacion_en_memoria", {}).items():

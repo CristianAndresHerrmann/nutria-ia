@@ -44,11 +44,28 @@ class FoodCategoryType(StrEnum):
 
 
 class GoalCategory(StrEnum):
-    """Categoría del objetivo del paciente (T61): solo los objetivos con pautas
-    de adecuación documentadas, más "otro"."""
+    """Categoría del objetivo del paciente (T61, T79): el paciente puede tener varias.
+    Bajar, mantener y subir de peso son excluyentes entre sí (lo valida el backend)."""
 
     LOSE_WEIGHT = "lose_weight"
+    MAINTAIN_WEIGHT = "maintain_weight"
+    GAIN_WEIGHT = "gain_weight"
+    GAIN_MUSCLE = "gain_muscle"
+    SPORTS_PERFORMANCE = "sports_performance"
+    IMPROVE_HABITS = "improve_habits"
     OTHER = "other"
+
+
+class Population(StrEnum):
+    """Población del paciente a la fecha de la generación (T79): la franja de edad
+    (niñez, adolescencia, persona mayor) y el estado fisiológico vigente. El backend
+    la calcula y nunca envía la fecha de nacimiento ni las fechas del estado."""
+
+    CHILD = "child"
+    ADOLESCENT = "adolescent"
+    OLDER_ADULT = "older_adult"
+    PREGNANCY = "pregnancy"
+    LACTATION = "lactation"
 
 
 class CookingMethod(StrEnum):
@@ -198,7 +215,8 @@ PLAN_PROPOSAL_REQUEST_EXAMPLE = {
         "dinner": ["vegetable", "protein", "carbohydrate"],
     },
     "goal": "Ordenar las comidas de la semana",
-    "goal_category": "other",
+    "goal_categories": ["improve_habits"],
+    "population": [],
     "conditions": [
         {"type": "pathology", "name": "Celiaquía"},
         {"type": "preference", "name": "Pescado"},
@@ -265,7 +283,8 @@ class PlanProposalRequest(ContractModel):
     meal_types: list[MealType] = Field(min_length=1, max_length=4)
     expected_composition: ExpectedComposition = Field(default_factory=ExpectedComposition)
     goal: ContextText | None = None
-    goal_category: GoalCategory | None = None
+    goal_categories: list[GoalCategory] = Field(default_factory=list, max_length=len(GoalCategory))
+    population: list[Population] = Field(default_factory=list, max_length=2)
     conditions: list[Condition] = Field(default_factory=list, max_length=100)
     cooking: CookingContext = Field(default_factory=CookingContext)
     outside_home: OutsideHomeContext = Field(default_factory=OutsideHomeContext)
@@ -277,6 +296,8 @@ class PlanProposalRequest(ContractModel):
     @model_validator(mode="after")
     def _no_repeats(self):
         _ensure_unique(self.meal_types, "meal_types")
+        _ensure_unique(self.goal_categories, "goal_categories")
+        _ensure_unique(self.population, "population")
         _ensure_unique([recipe.code for recipe in self.candidate_recipes], "candidate_recipes")
         food_codes = {food.code for food in self.catalog.foods}
         unknown = sorted({code for recipe in self.candidate_recipes for code in recipe.ingredients} - food_codes)

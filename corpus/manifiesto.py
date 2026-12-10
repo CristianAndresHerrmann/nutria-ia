@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 DIRECTORIO_MANIFIESTOS = Path(__file__).parent
-VERSION_VIGENTE = "corpus-v2"
+VERSION_VIGENTE = "corpus-v3"
 DATOS_POR_DEFECTO = Path(os.environ.get("CORPUS_DATOS", "/datos-rag"))
 
 
@@ -147,5 +147,5 @@ def cargar(ruta: Path | None = None) -> Manifiesto:
 
 
 def directorio_version(datos: Path, manifiesto: Manifiesto) -> Path:
-    """`datos-rag/corpus-v2/`: crudo, revisión, correcciones y procesado."""
+    """`datos-rag/<version>/`: crudo, revisión, correcciones y procesado."""
     return datos / manifiesto.version

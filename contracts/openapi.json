@@ -705,9 +705,14 @@
         "type": "object"
       },
       "GoalCategory": {
-        "description": "Categoría del objetivo del paciente (T61): solo los objetivos con pautas\nde adecuación documentadas, más \"otro\".",
+        "description": "Categoría del objetivo del paciente (T61, T79): el paciente puede tener varias.\nBajar, mantener y subir de peso son excluyentes entre sí (lo valida el backend).",
         "enum": [
           "lose_weight",
+          "maintain_weight",
+          "gain_weight",
+          "gain_muscle",
+          "sports_performance",
+          "improve_habits",
           "other"
         ],
         "title": "GoalCategory",
@@ -1130,7 +1135,9 @@
               ]
             },
             "goal": "Ordenar las comidas de la semana",
-            "goal_category": "other",
+            "goal_categories": [
+              "improve_habits"
+            ],
             "habits": {
               "alcohol": "Ocasional",
               "meal_schedule": "Desayuno 7, almuerzo 13, merienda 17, cena 21",
@@ -1148,6 +1155,7 @@
               "meals_outside_home": "Almuerza en el trabajo",
               "outside_equipment": "Heladera y microondas"
             },
+            "population": [],
             "work": {
               "occupation": "Empleo administrativo",
               "work_context": "Horario fijo de 8 a 16"
@@ -1193,15 +1201,13 @@
             ],
             "title": "Goal"
           },
-          "goal_category": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalCategory"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "goal_categories": {
+            "items": {
+              "$ref": "#/components/schemas/GoalCategory"
+            },
+            "maxItems": 7,
+            "title": "Goal Categories",
+            "type": "array"
           },
           "habits": {
             "$ref": "#/components/schemas/Habits"
@@ -1217,6 +1223,14 @@
           },
           "outside_home": {
             "$ref": "#/components/schemas/OutsideHomeContext"
+          },
+          "population": {
+            "items": {
+              "$ref": "#/components/schemas/Population"
+            },
+            "maxItems": 2,
+            "title": "Population",
+            "type": "array"
           },
           "work": {
             "$ref": "#/components/schemas/WorkContext"
@@ -1244,6 +1258,18 @@
         ],
         "title": "PlanProposalResponse",
         "type": "object"
+      },
+      "Population": {
+        "description": "Población del paciente a la fecha de la generación (T79): la franja de edad\n(niñez, adolescencia, persona mayor) y el estado fisiológico vigente. El backend\nla calcula y nunca envía la fecha de nacimiento ni las fechas del estado.",
+        "enum": [
+          "child",
+          "adolescent",
+          "older_adult",
+          "pregnancy",
+          "lactation"
+        ],
+        "title": "Population",
+        "type": "string"
       },
       "ProposedMeal": {
         "additionalProperties": false,
