@@ -7,7 +7,9 @@
   reparto, desplazan a la guía de la patología o del objetivo.
 - Une los resultados de todas las consultas sin repetidos, alternando por puesto (el
   primero de cada consulta, después el segundo…), para que ningún aspecto quede afuera,
-  y corta en `total`. Los códigos `F1…Fn` siguen ese orden.
+  y corta en `total`. Las consultas de base (alimentación saludable, `consulta_v2`) se
+  unen después, con `cupo_base` lugares reservados: no desplazan a las del paciente, y
+  ocupan los lugares que esas no llenen. Los códigos `F1…Fn` siguen ese orden.
 - Falla registrada, sin cortar la generación (punto 5): una falla del modelo, de la base
   (después de un reintento) o pasar `RAG_TIMEOUT_SECONDS` dan `status: unavailable` con su
   `reason`, y la generación sigue sin fragmentos.
@@ -59,8 +61,15 @@ class Parametros:
     # Cuántos de los k de una consulta pueden salir de los documentos generales. None: sin
     # reparto, una sola búsqueda en el alcance y los generales juntos. No se aplica a una
     # consulta sin alcance propio (patología desconocida o que va solo a los generales).
-    k_general: int | None = 1
+    # Desde `consulta_v2` es 0: las guías generales llegan por las consultas de base, y
+    # cada consulta del paciente busca solo en su guía (DA-63).
+    k_general: int | None = 0
     total: int = 10
+    # Lugares de `total` reservados para las consultas de base, si traen algo. Los que no
+    # usan las del paciente también son de las de base. None: sin reserva, todas las
+    # consultas se alternan juntas. Con 5, DM2 y OBE siguen en 13 de 13 y las pautas GEN
+    # que llegan con una patología pasan de 5 a 10 de 11 (DA-63).
+    cupo_base: int | None = 5
     # Similitud coseno mínima (1 - distancia) de un fragmento para entrar. e5 da
     # similitudes altas y juntas: los fragmentos de las consultas rondan 0,87 a 0,91.
     umbral: float = 0.88
@@ -161,7 +170,7 @@ class Recuperador:
                 por_consulta = await asyncio.gather(
                     *(self._consultar(v, c) for v, c in zip(vectores, consultas, strict=True))
                 )
-                elegidos = self._unir(por_consulta)
+                elegidos = self._unir(por_consulta, [c.de_base for c in consultas])
                 documentos = await self.almacen.documentos({c.documento_id for c in elegidos})
                 version = elegidos[0].version_corpus if elegidos else (await self.almacen.estado()).version
                 break
@@ -204,19 +213,34 @@ class Recuperador:
         resultados = await asyncio.gather(*busquedas)
         return sorted((c for lista in resultados for c in lista), key=lambda c: c.similitud, reverse=True)
 
-    def _unir(self, por_consulta: list[list[Candidato]]) -> list[Candidato]:
+    def _unir(self, por_consulta: list[list[Candidato]], de_base: list[bool] | None = None) -> list[Candidato]:
         """Sobre el umbral, alternando por puesto entre las consultas, sin repetidos y
-        hasta `total`."""
+        hasta `total`. Con `cupo_base`, primero las del paciente hasta `total - cupo_base`
+        y después las de base hasta `total`."""
         p = self.parametros
+        de_base = de_base or [False] * len(por_consulta)
         listas = [[c for c in lista if c.similitud >= p.umbral][: p.k_por_consulta] for lista in por_consulta]
         elegidos: list[Candidato] = []
         vistos: set[str] = set()
-        for puesto in range(p.k_por_consulta):
-            for lista in listas:
-                if puesto < len(lista) and lista[puesto].fragment_id not in vistos:
-                    vistos.add(lista[puesto].fragment_id)
-                    elegidos.append(lista[puesto])
-        return elegidos[: p.total]
+
+        def alternar(grupo: list[list[Candidato]], hasta: int) -> None:
+            for puesto in range(p.k_por_consulta):
+                for lista in grupo:
+                    if len(elegidos) >= hasta:
+                        return
+                    if puesto < len(lista) and lista[puesto].fragment_id not in vistos:
+                        vistos.add(lista[puesto].fragment_id)
+                        elegidos.append(lista[puesto])
+
+        if p.cupo_base is None:
+            alternar(listas, p.total)
+            return elegidos
+        propias = [lista for lista, base in zip(listas, de_base, strict=True) if not base]
+        base = [lista for lista, es_base in zip(listas, de_base, strict=True) if es_base]
+        hay_base = any(base)
+        alternar(propias, p.total - min(p.cupo_base, p.total) if hay_base else p.total)
+        alternar(base, p.total)
+        return elegidos
 
     async def precargar(self) -> None:
         """Al arrancar: carga el modelo y comprueba la base. Una falla queda en el log

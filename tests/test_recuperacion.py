@@ -1,5 +1,5 @@
-"""Recuperación del RAG (T49; DA-55, puntos 4 y 5), sin base ni modelo: almacén y
-embeddings falsos de conftest.py."""
+"""Recuperación del RAG (T49, T79; DA-55, puntos 4 y 5, DA-63 y DA-64), sin base ni modelo:
+almacén y embeddings falsos de conftest.py."""
 
 import asyncio
 import copy
@@ -12,6 +12,7 @@ from app.schemas.plan_proposal import (
     GoalCategory,
     MealType,
     PlanProposalRequest,
+    Population,
 )
 from app.services.recuperacion import (
     DatosDeConsulta,
@@ -19,11 +20,31 @@ from app.services.recuperacion import (
     desde_solicitud_de_plan,
 )
 from app.services.recuperacion.almacen import url_asincronica
-from app.services.recuperacion.consultas import alcances_de_patologia, armar, normalizar
+from app.services.recuperacion.consultas import (
+    ALCANCES_POR_OBJETIVO,
+    ALCANCES_POR_POBLACION,
+    MAX_RESTRICCIONES,
+    alcances_de_patologia,
+    armar,
+    normalizar,
+)
 
 
 def recuperar(recuperador, datos):
     return asyncio.run(recuperador.recuperar(datos))
+
+
+def propias(consultas):
+    """Las consultas del paciente, sin las de base."""
+    return [c for c in consultas if not c.de_base]
+
+
+BASE = [
+    "alimentos que conviene priorizar en el desayuno, almuerzo, merienda y cena para una alimentación saludable",
+    "consumir lácteos descremados, legumbres, cereales integrales, pescado y aceite crudo en una alimentación saludable",
+    "alimentos y bebidas que conviene limitar o evitar en una alimentación saludable",
+    "cómo distribuir los alimentos entre el desayuno, almuerzo, merienda y cena en una alimentación saludable",
+]
 
 
 # --- Alcances (DA-55, DA-56, T80) --------------------------------------------------
@@ -53,15 +74,123 @@ def test_la_normalizacion_no_distingue_tildes_ni_mayusculas():
     assert normalizar("  Celiaquía ") == normalizar("CELIAQUIA") == "celiaquia"
 
 
-def test_bajar_de_peso_consulta_y_otro_objetivo_no():
-    con_objetivo = armar(DatosDeConsulta(goal_category=GoalCategory.LOSE_WEIGHT))
+def test_bajar_de_peso_consulta_su_guia_y_otro_objetivo_solo_las_de_base():
+    con_objetivo = propias(armar(DatosDeConsulta(goal_categories=(GoalCategory.LOSE_WEIGHT,))))
     assert len(con_objetivo) == 3
     assert {c.alcances for c in con_objetivo} == {("lose_weight", "general")}
-    assert armar(DatosDeConsulta(goal_category=GoalCategory.OTHER)) == []
+    assert propias(armar(DatosDeConsulta(goal_categories=(GoalCategory.OTHER,)))) == []
+
+
+@pytest.mark.parametrize(
+    ("objetivo", "alcances", "persona"),
+    [
+        (GoalCategory.LOSE_WEIGHT, ("lose_weight", "general"), "una persona que necesita bajar de peso"),
+        (GoalCategory.MAINTAIN_WEIGHT, ("general",), "una persona que necesita mantener su peso"),
+        (GoalCategory.GAIN_WEIGHT, ("general",), "una persona con bajo peso que necesita subir de peso"),
+        (GoalCategory.GAIN_MUSCLE, ("general",), "una persona que quiere aumentar su masa muscular"),
+        (GoalCategory.SPORTS_PERFORMANCE, ("general",), "una persona que hace deporte"),
+    ],
+)
+def test_cada_objetivo_con_consultas_busca_en_sus_guias_y_en_las_generales(objetivo, alcances, persona):
+    consultas = propias(armar(DatosDeConsulta(goal_categories=(objetivo,))))
+
+    assert len(consultas) == 3
+    assert {c.alcances for c in consultas} == {alcances}
+    assert all(persona in c.texto for c in consultas)
+
+
+def test_mejorar_habitos_y_otro_no_suman_consultas_propias():
+    assert set(GoalCategory) - set(ALCANCES_POR_OBJETIVO) == {GoalCategory.IMPROVE_HABITS, GoalCategory.OTHER}
+    datos = DatosDeConsulta(goal_categories=(GoalCategory.IMPROVE_HABITS, GoalCategory.OTHER))
+    assert propias(armar(datos)) == []
+
+
+@pytest.mark.parametrize(
+    ("poblacion", "alcances", "persona"),
+    [
+        (Population.CHILD, ("general",), "una niña o un niño"),
+        (Population.ADOLESCENT, ("general",), "una persona adolescente"),
+        (Population.OLDER_ADULT, ("personas_mayores", "general"), "una persona mayor"),
+        (Population.PREGNANCY, ("embarazo", "general"), "una mujer embarazada"),
+        (Population.LACTATION, ("lactancia", "general"), "una mujer que amamanta"),
+    ],
+)
+def test_cada_poblacion_busca_en_sus_guias_y_en_las_generales(poblacion, alcances, persona):
+    consultas = propias(armar(DatosDeConsulta(population=(poblacion,))))
+
+    assert set(ALCANCES_POR_POBLACION) == set(Population)
+    assert len(consultas) == 3
+    assert {c.alcances for c in consultas} == {alcances}
+    assert all(persona in c.texto for c in consultas)
+
+
+def test_varios_objetivos_y_poblaciones_van_en_el_orden_del_enum_sin_repetidos():
+    datos = DatosDeConsulta(
+        goal_categories=(GoalCategory.SPORTS_PERFORMANCE, GoalCategory.GAIN_WEIGHT, GoalCategory.GAIN_WEIGHT),
+        population=(Population.LACTATION, Population.OLDER_ADULT),
+    )
+
+    primeras = [c.texto for c in propias(armar(datos))][::3]
+    comidas = "el desayuno, almuerzo, merienda y cena"
+    assert primeras == [
+        f"alimentos que conviene priorizar en {comidas} de {persona}"
+        for persona in (
+            "una persona mayor",
+            "una mujer que amamanta",
+            "una persona con bajo peso que necesita subir de peso",
+            "una persona que hace deporte",
+        )
+    ]
+
+
+def test_sin_patologia_objetivo_ni_restricciones_consulta_las_de_base_en_los_generales():
+    consultas = armar(DatosDeConsulta(goal_categories=(GoalCategory.OTHER,)))
+
+    assert [c.texto for c in consultas] == BASE
+    assert all(c.de_base and c.alcances == ("general",) for c in consultas)
+
+
+def test_las_de_base_van_tambien_con_patologia_y_al_final():
+    consultas = armar(DatosDeConsulta(patologias=("Diabetes",), goal_categories=(GoalCategory.LOSE_WEIGHT,)))
+
+    assert [c.de_base for c in consultas] == [False] * 6 + [True] * 4
+    assert [c.texto for c in consultas[-4:]] == BASE
+
+
+def test_cada_restriccion_consulta_su_reemplazo_en_los_generales_con_un_tope():
+    consultas = propias(armar(DatosDeConsulta(restricciones=("Lácteos", "lacteos", "Panificados  y harinas"))))
+    muchas = propias(armar(DatosDeConsulta(restricciones=tuple(f"Alimento {n}" for n in range(10)))))
+
+    assert [c.texto for c in consultas] == [
+        "qué alimentos reemplazan a lácteos para cubrir sus nutrientes en la alimentación de una persona que no consume lácteos",
+        (
+            "qué alimentos reemplazan a panificados y harinas para cubrir sus nutrientes en la alimentación de una "
+            "persona que no consume panificados y harinas"
+        ),
+    ]
+    assert {c.alcances for c in consultas} == {("general",)}
+    assert len(muchas) == MAX_RESTRICCIONES
+
+
+def test_el_orden_es_patologias_poblacion_objetivos_restricciones_y_base():
+    consultas = armar(
+        DatosDeConsulta(
+            patologias=("Celiaquía",), goal_categories=(GoalCategory.LOSE_WEIGHT,),
+            population=(Population.PREGNANCY,), restricciones=("Huevo",),
+        )
+    )
+
+    assert [c.alcances for c in consultas] == [
+        *[("celiaquia", "general")] * 3,
+        *[("embarazo", "general")] * 3,
+        *[("lose_weight", "general")] * 3,
+        ("general",),
+        *[("general",)] * 4,
+    ]
 
 
 def test_una_patologia_desconocida_busca_en_todo_el_corpus():
-    consultas = armar(DatosDeConsulta(patologias=("Gota",)))
+    consultas = propias(armar(DatosDeConsulta(patologias=("Gota",))))
 
     assert [c.alcances for c in consultas] == [None, None, None]
     assert all("una persona con gota" in c.texto for c in consultas)
@@ -74,12 +203,19 @@ def test_las_consultas_nombran_las_comidas_pedidas_y_son_fijas():
         "alimentos que conviene priorizar en el desayuno y cena de una persona con diabetes",
         "alimentos y bebidas que conviene limitar o evitar en la alimentación de una persona con diabetes",
         "cómo distribuir los alimentos entre el desayuno y cena de una persona con diabetes",
+        "alimentos que conviene priorizar en el desayuno y cena para una alimentación saludable",
+        (
+            "consumir lácteos descremados, legumbres, cereales integrales, pescado y aceite crudo en una "
+            "alimentación saludable"
+        ),
+        "alimentos y bebidas que conviene limitar o evitar en una alimentación saludable",
+        "cómo distribuir los alimentos entre el desayuno y cena en una alimentación saludable",
     ]
 
 
 def test_una_patologia_repetida_consulta_una_vez_y_hay_un_tope():
-    repetidas = armar(DatosDeConsulta(patologias=("Diabetes", "diabetes", "DIABETES")))
-    muchas = armar(DatosDeConsulta(patologias=tuple(f"Patología {n}" for n in range(10))))
+    repetidas = propias(armar(DatosDeConsulta(patologias=("Diabetes", "diabetes", "DIABETES"))))
+    muchas = propias(armar(DatosDeConsulta(patologias=tuple(f"Patología {n}" for n in range(10)))))
 
     assert len(repetidas) == 3
     assert len(muchas) == 3 * 5
@@ -94,7 +230,7 @@ def test_la_consulta_no_lleva_datos_personales_ni_texto_libre_del_contexto():
         "goal": "Bajar de peso para el casamiento de Ana Pérez, 351-555-1234",
         "conditions": [
             {"type": "pathology", "name": "Diabetes"},
-            {"type": "allergy", "name": "Maní de Ana Pérez"},
+            {"type": "allergy", "name": "Maní"},
             {"type": "intolerance", "name": "Leche"},
             {"type": "rejection", "name": "Hígado"},
             {"type": "preference", "name": "ana.perez@example.com"},
@@ -104,7 +240,8 @@ def test_la_consulta_no_lleva_datos_personales_ni_texto_libre_del_contexto():
         "outside_home": {"meals_outside_home": "Comedor de la empresa Acme", "outside_equipment": "Heladera"},
         "work": {"occupation": "Enfermera del Hospital Italiano", "work_context": "Turnos rotativos"},
         "habits": {"physical_activity": "Camina con Juan", "smoking": "Fuma desde 2010"},
-        "goal_category": "lose_weight",
+        "goal_categories": ["lose_weight"],
+        "population": ["older_adult"],
     }
     body.update(sensibles)
     request = PlanProposalRequest.model_validate(body)
@@ -115,36 +252,52 @@ def test_la_consulta_no_lleva_datos_personales_ni_texto_libre_del_contexto():
 
     textos = info.queries + embeddings.consultas + [busqueda[0] for busqueda in almacen.busquedas]
     assert textos
+    # Las preferencias y todo el texto libre quedan afuera. Las restricciones entran solo con
+    # su nombre de catálogo, en minúsculas (DA-63).
     prohibidos = ["Ana", "Pérez", "351", "@", "María", "Lucía", "Sarmiento", "Acme", "Hospital", "Juan", "2010",
-                  "casamiento", "Maní", "Leche", "Hígado", "Heladera", "Turnos", "Enfermera"]
+                  "casamiento", "Heladera", "Turnos", "Enfermera", "ana.perez"]
     for texto in textos:
         for dato in prohibidos:
             assert dato not in texto, f"{dato!r} llegó a la consulta: {texto!r}"
     assert {texto for texto in info.queries} == {c.texto for c in armar(
-        DatosDeConsulta(patologias=("Diabetes",), goal_category=GoalCategory.LOSE_WEIGHT, meal_types=tuple(request.meal_types))
+        DatosDeConsulta(
+            patologias=("Diabetes",), goal_categories=(GoalCategory.LOSE_WEIGHT,), population=(Population.OLDER_ADULT,),
+            meal_types=tuple(request.meal_types), restricciones=("Maní", "Leche", "Hígado"),
+        )
     )}
 
 
-def test_de_la_solicitud_toma_solo_patologias_objetivo_y_comidas():
+def test_de_la_solicitud_toma_solo_patologias_objetivos_poblacion_restricciones_y_comidas():
     body = copy.deepcopy(PLAN_PROPOSAL_REQUEST_EXAMPLE)
-    body["goal_category"] = "other"
+    body["goal_categories"] = ["gain_weight", "improve_habits"]
+    body["population"] = ["older_adult", "lactation"]
+    body["conditions"] = [
+        {"type": "pathology", "name": "Celiaquía"},
+        {"type": "allergy", "name": "Huevo"},
+        {"type": "intolerance", "name": "Lácteos"},
+        {"type": "rejection", "name": "Legumbres"},
+        {"type": "preference", "name": "Frutas"},
+    ]
     datos = desde_solicitud_de_plan(PlanProposalRequest.model_validate(body))
 
     assert datos == DatosDeConsulta(
-        patologias=("Celiaquía",), goal_category=GoalCategory.OTHER, meal_types=tuple(body["meal_types"])
+        patologias=("Celiaquía",), goal_categories=(GoalCategory.GAIN_WEIGHT, GoalCategory.IMPROVE_HABITS),
+        population=(Population.OLDER_ADULT, Population.LACTATION), meal_types=tuple(body["meal_types"]),
+        restricciones=("Huevo", "Lácteos", "Legumbres"),
     )
 
 
 # --- Recuperación -------------------------------------------------------------------
 
 
-def test_sin_nada_que_consultar_es_empty_sin_tocar_la_base():
+def test_sin_patologia_ni_objetivo_con_guia_recupera_de_los_generales():
     almacen = AlmacenFalso()
 
-    info = recuperar(recuperador_falso(almacen=almacen), DatosDeConsulta(goal_category=GoalCategory.OTHER))
+    info = recuperar(recuperador_falso(almacen=almacen), DatosDeConsulta(goal_categories=(GoalCategory.OTHER,)))
 
-    assert (info.status, info.reason, info.queries, info.fragments) == ("empty", None, [], [])
-    assert almacen.busquedas == []
+    assert (info.status, info.reason, info.queries) == ("ok", None, BASE)
+    assert {f.document_id for f in info.fragments} == {"01"}
+    assert {alcances for _, alcances, _ in almacen.busquedas} == {("general",)}
 
 
 def test_nada_sobre_el_umbral_es_empty():
@@ -165,7 +318,8 @@ def test_reparte_cada_consulta_entre_su_guia_y_los_generales():
         DatosDeConsulta(patologias=("Diabetes",)),
     )
 
-    assert {(alcances, k) for _, alcances, k in almacen.busquedas} == {(("diabetes",), 3), (("general",), 1)}
+    propias_ = [(alcances, k) for texto, alcances, k in almacen.busquedas if "diabetes" in texto]
+    assert set(propias_) == {(("diabetes",), 3), (("general",), 1)}
     assert {f.document_id for f in info.fragments} == {"08", "01"}
 
 
@@ -177,7 +331,7 @@ def test_sin_reparto_busca_en_la_guia_y_los_generales_juntos():
         DatosDeConsulta(patologias=("Diabetes",)),
     )
 
-    assert {alcances for _, alcances, _ in almacen.busquedas} == {("diabetes", "general")}
+    assert {alcances for texto, alcances, _ in almacen.busquedas if "diabetes" in texto} == {("diabetes", "general")}
 
 
 def test_une_sin_repetidos_alterna_por_puesto_y_corta_en_el_total():
@@ -195,8 +349,38 @@ def test_une_sin_repetidos_alterna_por_puesto_y_corta_en_el_total():
     assert [f.code for f in info.fragments] == ["F1", "F2", "F3", "F4"]
 
 
+def test_las_de_base_tienen_su_cupo_y_llenan_lo_que_dejan_las_del_paciente():
+    por_alcance = {
+        "diabetes": [candidato(f"dm2-{n}", "08", 250 + n, 0.95 - n / 100) for n in range(1, 9)],
+        "general": [candidato(f"g{n}", "01", n, 0.94 - n / 100) for n in range(1, 9)],
+    }
+    datos = DatosDeConsulta(patologias=("Diabetes",))
+
+    def ids(**parametros):
+        almacen = AlmacenFalso(por_alcance=por_alcance)
+        p = Parametros(k_por_consulta=4, k_general=0, umbral=0.0, total=6, **parametros)
+        return [f.fragment_id for f in recuperar(recuperador_falso(almacen=almacen, parametros=p), datos).fragments]
+
+    con_cupo = ids(cupo_base=2)
+    assert len(con_cupo) == 6
+    assert sum(i.startswith("dm2") for i in con_cupo) == 4
+    assert con_cupo[-2:] == ["g1", "g2"]
+    # Sin reserva, se alternan todas: el primero de cada consulta y después el segundo.
+    assert ids(cupo_base=None) == ["dm2-1", "g1", "dm2-2", "g2", "dm2-3", "g3"]
+
+
+def test_sin_consultas_del_paciente_las_de_base_ocupan_todo_el_total():
+    por_alcance = {"general": [candidato(f"g{n}", "01", n, 0.94 - n / 100) for n in range(1, 9)]}
+    almacen = AlmacenFalso(por_alcance=por_alcance)
+    p = Parametros(k_por_consulta=4, umbral=0.0, total=4, cupo_base=1)
+
+    info = recuperar(recuperador_falso(almacen=almacen, parametros=p), DatosDeConsulta())
+
+    assert [f.fragment_id for f in info.fragments] == ["g1", "g2", "g3", "g4"]
+
+
 def test_corta_en_el_total_con_varias_patologias():
-    recuperador = recuperador_falso(parametros=Parametros(k_por_consulta=4, total=3, umbral=0.0))
+    recuperador = recuperador_falso(parametros=Parametros(k_por_consulta=4, total=3, umbral=0.0, cupo_base=0))
 
     info = recuperar(recuperador, DatosDeConsulta(patologias=("Diabetes", "Celiaquía")))
 

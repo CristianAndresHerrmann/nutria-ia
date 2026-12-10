@@ -1,0 +1,426 @@
+# Manifiesto del corpus v3 del RAG (T79, DA-65): el v2 (T82) más las guías de embarazo,
+# lactancia y personas mayores. Sale del inventario de `docs/corpus-rag.md` (repo raíz,
+# DA-56 y DA-65): si cambia uno, cambia el otro.
+#
+# - archivo: ruta del PDF relativa a `datos-rag/`. Se verifica su SHA-256.
+# - paginas: `pagina_pdf` incluidas (la página física del archivo, desde 1).
+# - paginas_ocr: páginas imagen. Se extraen con OCR y no entran sin su archivo de
+#   corrección en `datos-rag/<version>/correcciones/<nombre>/pNNN.md` (DA-55, punto 9).
+# - paginas_figura: páginas de texto con una figura cuyo texto no está en la capa de
+#   texto (una tabla pegada como imagen). Como las de OCR, no entran sin su archivo de
+#   corrección, transcripto de la imagen.
+# - paginas_texto_breve: páginas de texto con muy poco texto (portadillas, páginas en
+#   blanco), revisadas a mano: su capa de texto es todo lo que dicen. Sin esta marca, una página con
+#   menos de 80 caracteres corta la extracción, porque puede ser una página imagen.
+# - limpieza: expresiones regulares de encabezados y pies que Docling no quita. Se
+#   comparan con cada línea entera fuera de las tablas.
+# - bloques_excluidos: expresiones regulares de bloques de varias líneas que no son
+#   contenido de la guía y no tienen que recuperarse (los testimonios de pacientes de
+#   OBE). Se aplican a cada página ya corregida, en modo multilínea.
+# - verificaciones: las páginas que citan las pautas, las reglas, el catálogo y las
+#   decisiones, con un fragmento que el texto procesado tiene que contener.
+version: corpus-v3
+
+documentos:
+  - id: "01"
+    clave: GAPA
+    titulo: "Guías Alimentarias para la Población Argentina. Documento técnico metodológico"
+    organismo: Ministerio de Salud de la Nación
+    anio: 2016
+    idioma: es
+    alcance: general
+    licencia: "CC BY 4.0 (términos de argentina.gob.ar; sin declaración propia)"
+    url: https://www.argentina.gob.ar/salud/alimentacion-saludable/grafico
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/bancos/2020-08/guias-alimentarias-para-la-poblacion-argentina.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/01_guias_alimentarias_para_la_poblacion_argentina.pdf
+    sha256: 03e67e7a77b7ae68cb7bba5ccbf1e8e0b80b95a080f4feb44fdb9bd92cc7bc67
+    paginas: [[25, 30], [99, 187], [226, 231]]
+    paginas_ocr: [[28, 30]]
+    # Portadillas de los caps. 2 ("Mensajes y gráfica") y 4 ("Objetivos nutricionales").
+    paginas_texto_breve: [25, 99]
+    # Números de página que Docling saca de las fotos, y el número de capítulo de las
+    # portadillas.
+    limpieza: ['\d{1,3}']
+    verificaciones:
+      - {pagina: 26, contiene: "Realizar 4 comidas al día (desayuno, almuerzo, merienda y cena)"}
+      - {pagina: 27, contiene: "aumentar el consumo de pescado e incluir huevo"}
+      - {pagina: 28, contiene: "VERDURAS Y FRUTAS"}
+      - {pagina: 29, contiene: "LEGUMBRES, CEREALES, PAPA, PAN Y PASTAS"}
+      - {pagina: 105, contiene: "cereales preferentemente integrales y derivados, pastas"}
+      - {pagina: 106, contiene: "galletitas dulces"}
+      - {pagina: 109, contiene: "la palta, aceitunas"}
+      - {pagina: 128, contiene: "frutas y verduras"}
+      - {pagina: 163, contiene: "presentes de forma natural en la miel"}
+      - {pagina: 166, contiene: "Carnes procesadas incluyendo nuggets de pollo"}
+      - {pagina: 167, contiene: "Azúcares libres (azúcar, dulces, mermeladas, etc.)"}
+      - {pagina: 227, contiene: "Preferí las verduras y frutas de estación"}
+      - {pagina: 229, contiene: "No se incluyen papa, batata, choclo y mandioca"}
+      - {pagina: 230, contiene: "pote de dulce de leche"}
+
+  - id: "02"
+    clave: MAN
+    titulo: "Manual para la aplicación de las Guías Alimentarias para la Población Argentina"
+    organismo: Ministerio de Salud de la Nación
+    anio: 2018
+    idioma: es
+    alcance: general
+    licencia: "CC BY 4.0 (términos de argentina.gob.ar; sin declaración propia)"
+    url: https://www.argentina.gob.ar/noticias/salud-presenta-un-manual-para-la-implementacion-de-las-guias-alimentarias-para-la-poblacion
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/bancos/2020-08/guias-alimentarias-para-la-poblacion-argentina_manual-de-aplicacion_0.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/02_guias_alimentarias_para_la_poblacion_argentina_manual_de_aplicacion.pdf
+    sha256: 417d2f9676126f859807ff18cba6f3bede6579c391a2420bab4d7f94232171b3
+    paginas: [[11, 107], [129, 138]]
+    paginas_ocr: todas
+    limpieza: []
+    # Las citas usan la página impresa: el PDF saltea las impresas 33, 41, 53 y 73
+    # (impresa 14 = PDF 13, impresa 46 = PDF 43, impresa 94 = PDF 88).
+    verificaciones:
+      - {pagina: 13, contiene: "Fuente principal de hidratos de carbono complejos, fibra (en el caso de las legumbres y los cereales en sus variedades integrales)"}
+      - {pagina: 14, contiene: "Incluye a todas las carnes comestibles rojas o blancas"}
+      - {pagina: 16, contiene: "salvado de trigo"}
+      - {pagina: 17, contiene: "Leche chocolatada (azucarada)"}
+      - {pagina: 19, contiene: "1 porción de leche, yogur o queso"}
+      - {pagina: 20, contiene: "1 porción de frutas secas"}
+      - {pagina: 21, contiene: "En desayunos o meriendas se pueden incluir diferentes grupos de alimentos"}
+      - {pagina: 22, contiene: "Los cereales (pastas, arroz, polenta, quinoa, fideos, otros) se pueden combinar con verduras o con legumbres"}
+      - {pagina: 23, contiene: "cereales (avena, copos de maíz sin azúcar)"}
+      # DA-54 transcribe "pomelo, pera"; el original no tiene la coma.
+      - {pagina: 43, contiene: "pomelo pera"}
+      - {pagina: 44, contiene: "otras formas de consumo de frutas y verduras"}
+      - {pagina: 45, contiene: "Verduras enlatadas y en conservas"}
+      - {pagina: 46, contiene: "Preferir frutas o verduras entre comidas (media mañana o media tarde)."}
+      - {pagina: 54, contiene: "masa de tarta y empanadas"}
+      - {pagina: 56, contiene: "galletitas dulces, saladas"}
+      - {pagina: 80, contiene: "proteínas de origen animal presentes en la leche, yogur, queso, carnes y huevo"}
+      - {pagina: 81, contiene: "Cereales sin Gluten"}
+      - {pagina: 83, contiene: "Para rebozar milanesas"}
+      - {pagina: 88, contiene: "palta y aceitunas"}
+
+  - id: "05"
+    clave: null
+    titulo: "Dietas saludables sostenibles: principios rectores"
+    organismo: FAO y OMS
+    anio: 2020
+    idioma: es
+    alcance: general
+    licencia: "CC BY-NC-SA 3.0 IGO"
+    url: https://www.who.int/publications/i/item/9789241516648/
+    url_pdf: https://openknowledge.fao.org/server/api/core/bitstreams/46a559db-2c90-4267-b1f8-c2218b126c46/content
+    archivo: corpus-v1/01_corpus_rag_inicial/pdf/05_dietas_saludables_sostenibles_principios_rectores.pdf
+    sha256: 10dac5a4f705cdc83c4810cde8ee6db5bc666b65694ac8e2955b3c0fd0e9db99
+    paginas: [[10, 17]]
+    paginas_ocr: []
+    # La infografía de los 16 principios, en dos páginas: Docling separa los números del
+    # texto y parte los títulos.
+    paginas_figura: [14, 15]
+    limpieza: []
+    verificaciones: []
+
+  - id: "06"
+    clave: null
+    titulo: "Carbohydrate intake for adults and children: WHO guideline"
+    organismo: OMS
+    anio: 2023
+    idioma: en
+    alcance: general
+    licencia: "CC BY-NC-SA 3.0 IGO"
+    url: https://www.who.int/publications/i/item/9789240073593
+    url_pdf: https://www.ncbi.nlm.nih.gov/sites/books/NBK593396/pdf/Bookshelf_NBK593396.pdf
+    archivo: corpus-v1/01_corpus_rag_inicial/pdf/06_carbohydrate_intake_for_adults_and_children_who_guideline.pdf
+    sha256: 81548c804ebf031aa06a71f762c4ed72f680d4cb2caba44b011459fe5c841cd0
+    paginas: [[9, 17], [36, 43]]
+    paginas_ocr: []
+    limpieza: []
+    verificaciones: []
+
+  - id: "07"
+    clave: null
+    titulo: "Saturated fatty acid and trans-fatty acid intake for adults and children: WHO guideline"
+    organismo: OMS
+    anio: 2023
+    idioma: en
+    alcance: general
+    licencia: "CC BY-NC-SA 3.0 IGO"
+    url: https://www.who.int/publications-detail-redirect/9789240073630
+    url_pdf: https://www.ncbi.nlm.nih.gov/sites/books/NBK593397/pdf/Bookshelf_NBK593397.pdf
+    archivo: corpus-v1/01_corpus_rag_inicial/pdf/07_saturated_fatty_acid_and_trans_fatty_acid_intake_for_adults_and_children_who_guideline.pdf
+    sha256: 767c24d20e90357e71831e3e19813f79c84457c8a24ddbca931237a58bd3d503
+    paginas: [[9, 19], [46, 56]]
+    paginas_ocr: []
+    limpieza: []
+    verificaciones: []
+
+  - id: "08"
+    clave: DM2
+    titulo: "Guía de Práctica Clínica Nacional sobre Prevención, Diagnóstico y Tratamiento de la Diabetes Mellitus Tipo 2 (versión extensa)"
+    organismo: Ministerio de Salud de la Nación
+    anio: 2019
+    idioma: es
+    alcance: diabetes
+    licencia: "Acceso y uso libre, citándolos adecuadamente (p. 8)"
+    url: https://www.argentina.gob.ar/salud/habitos-saludables/guias-de-practica-clinica-y-documentos-de-apoyo
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/bancos/2020-09/guia-nacional-practica-clinica-diabetes-mellitius-tipo2_2019.pdf
+    archivo: corpus-v1/01_corpus_rag_inicial/pdf/08_guia_de_practica_clinica_nacional_sobre_prevencion_diagnostico_y_tratamiento_de_la_diabetes_mel.pdf
+    sha256: 74983d655280ecd0c4355f7f25e85b6ba8d1a1061408130dfda036ed21169631
+    paginas: [[14, 54], [138, 151], [244, 254]]
+    paginas_ocr: [244]
+    # Docling deja en 7 páginas el encabezado de página, y en la p. 31 su número. Las
+    # flechas de los comentarios salen como "*" o "->r".
+    limpieza:
+      - 'Guía de Práctica Clínica Nacional sobre Prevención, Diagnóstico y Tratamiento de la Diabetes Mellitus Tipo 2 \(DM2\) 2019( \d+)?'
+      - '\d{1,3}'
+      - '\*'
+      - '-&gt;r'
+    verificaciones:
+      - {pagina: 36, contiene: "al menos 150 minutos semanales de actividad física de intensidad moderada"}
+      - {pagina: 37, contiene: "Se consideran valores cercanos a la meta de HbA1c"}
+      - {pagina: 150, contiene: "un vaso de agua con tres cucharaditas de azúcar"}
+      - {pagina: 245, contiene: "azúcar de mesa o sacarosa"}
+      - {pagina: 248, contiene: "dividir el plato del almuerzo y cena a la mitad"}
+      - {pagina: 249, contiene: "de lata (al agua)"}
+      - {pagina: 250, contiene: "No se incluyen en este grupos papa, batata, choclo y mandioca."}
+      - {pagina: 251, contiene: "En presencia de hambre entre comidas realizar colaciones: fruta, yogur descremado o un puñado de frutos secos."}
+      - {pagina: 252, contiene: "Margarinas y productos elaborados con grasas trans"}
+      - {pagina: 253, contiene: "como sustitutos del azúcar"}
+
+  - id: "09"
+    clave: HTA
+    titulo: "Guía de Práctica Clínica Nacional. Prevención, Diagnóstico y Tratamiento de la Hipertensión Arterial. Versión breve para el equipo de salud"
+    organismo: Ministerio de Salud de la Nación
+    anio: 2026
+    idioma: es
+    alcance: hipertension
+    licencia: "CC BY 4.0 (términos de argentina.gob.ar; sin declaración propia)"
+    url: https://www.argentina.gob.ar/noticias/guia-breve-para-el-abordaje-de-la-hipertension-arterial-en-todos-los-niveles-de-atencion
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/guia-breve-hta-2026-14-05.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/09_guia_de_practica_clinica_nacional_prevencion_diagnostico_y_tratamiento_de_la_hipertension_arter.pdf
+    sha256: f21863e081a4331a822eb348b1b792644e03edd9146e8789afefc588bf6ed220
+    paginas: [[4, 25]]
+    paginas_ocr: [7]
+    # La figura de las bebidas estándar, con los volúmenes (p. 15).
+    paginas_figura: [15]
+    limpieza: []
+    verificaciones:
+      - {pagina: 8, contiene: "5 gramos de sal"}
+      - {pagina: 14, contiene: "Cocinar sin sal."}
+      - {pagina: 14, contiene: "caldos deshidratados como condimentos"}
+
+  - id: "10"
+    clave: CV
+    titulo: "Guía de práctica clínica nacional sobre prevención cardiovascular"
+    organismo: Ministerio de Salud de la Nación
+    anio: 2021
+    idioma: es
+    alcance: cardiovascular
+    licencia: "CC BY 4.0 (términos de argentina.gob.ar; sin declaración propia)"
+    url: https://www.argentina.gob.ar/salud/habitos-saludables/guias-de-practica-clinica-y-documentos-de-apoyo
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/bancos/2023-03/GPCCardio_1703_20-3-2023.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/10_guia_de_practica_clinica_nacional_sobre_prevencion_cardiovascular.pdf
+    sha256: 6088ec39b2ea5f51519111b2e42d7a5a4372fec30b4299190d7a03e618dc736a
+    paginas: [[14, 30]]
+    paginas_ocr: []
+    limpieza: []
+    verificaciones: []
+
+  - id: "12"
+    clave: OBE
+    titulo: "Guía de Práctica Clínica Nacional sobre Abordaje Integral de la Obesidad en personas adultas. Versión breve para equipos de salud"
+    organismo: Ministerio de Salud de la Nación
+    anio: 2023
+    idioma: es
+    alcance: lose_weight
+    licencia: "Acceso y uso libre, citando adecuadamente (p. 5)"
+    url: https://www.argentina.gob.ar/salud/habitos-saludables/guias-de-practica-clinica-y-documentos-de-apoyo
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/bancos/2023-12/gpc-obesidad-breve.pdf
+    archivo: corpus-v1/01_corpus_rag_inicial/pdf/12_guia_de_practica_clinica_nacional_sobre_abordaje_integral_de_la_obesidad_en_personas_adultas_ve.pdf
+    sha256: e6cc6e0651fff2fa7ae2fabc5d63c0cd6b2aeffc3eb6e3b2be17d9e625c96c44
+    paginas: [[6, 48]]
+    paginas_ocr: [[29, 31], 33]
+    # Tablas (pp. 17, 18 y 36 a 41) y el mapa de complicaciones (p. 18) pegados como imagen.
+    paginas_figura: [17, 18, [36, 41]]
+    limpieza: []
+    # Testimonios de pacientes intercalados en la guía (43, uno o más por página): una
+    # línea que abre con comillas, a veces en negrita, hasta la atribución "Persona de
+    # género…", sin cruzar otra línea que abra con comillas. No son pautas, y ocupaban
+    # fragmentos de la recuperación (T49).
+    bloques_excluidos:
+      - '^\**"(?:(?!\n\**").)*?Persona de g[ée]nero[^\n]*$'
+    verificaciones:
+      - {pagina: 24, contiene: "intervenciones multicomponente que incluyan terapia nutricional, actividad física e intervenciones comportamentales"}
+      - {pagina: 25, contiene: "se contemplen los aspectos socioculturales de la alimentación"}
+      - {pagina: 26, contiene: "actividades de fortalecimiento muscular"}
+      - {pagina: 28, contiene: "Los mensajes de las Guías Alimentaria para la Población Argentina (GAPA) se pueden utilizar como base para la educación alimentaria en personas con obesidad"}
+      - {pagina: 30, contiene: "No se incluyen en este grupo papa, batata, choclo y mandioca."}
+      - {pagina: 31, contiene: "Limitar el consumo de alcohol."}
+      - {pagina: 32, contiene: "Comer despacio, masticar bien"}
+      - {pagina: 33, contiene: "1 fruta como postre"}
+
+  - id: "13"
+    clave: CEL
+    titulo: "Guía de práctica clínica sobre diagnóstico y tratamiento de la enfermedad celíaca en el primer nivel de atención"
+    organismo: Ministerio de Salud de la Nación
+    anio: 2016
+    idioma: es
+    alcance: celiaquia
+    licencia: "CC BY 4.0 (términos de argentina.gob.ar; sin declaración propia)"
+    url: https://www.argentina.gob.ar/salud/habitos-saludables/guias-de-practica-clinica-y-documentos-de-apoyo
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/bancos/2018-10/0000000634cnt-guia_enfermedad_celiaca_2016_web.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/13_guia_de_practica_clinica_sobre_diagnostico_y_tratamiento_de_la_enfermedad_celiaca_en_el_primer_.pdf
+    sha256: 0c93afef9d5da61cec5c55b370412f044d404364743d8accdc5868392e73fa88
+    paginas: [[21, 48]]
+    paginas_ocr: []
+    # Páginas en blanco (dorso de hoja).
+    paginas_texto_breve: [22, 32, 36, 42]
+    limpieza: []
+    verificaciones:
+      - {pagina: 35, contiene: "la exclusión de cuatro cereales (trigo, avena, cebada y centeno)"}
+      - {pagina: 43, contiene: "Una alimentación saludable debe incluir alimentos de todos los grupos"}
+      - {pagina: 44, contiene: "aproximadamente 2 litros de agua potable a lo largo del día"}
+
+  - id: "14"
+    clave: ALG
+    titulo: "Guía de recomendaciones para un menú libre de gluten seguro, 2.ª edición"
+    organismo: ANMAT / INAL
+    anio: 2023
+    idioma: es
+    alcance: celiaquia
+    licencia: "CC BY 4.0 (términos de argentina.gob.ar; sin declaración propia)"
+    url: https://www.argentina.gob.ar/normativa/nacional/disposici%C3%B3n-10867-2023-395264/texto
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/anmat_guia_menu_lg_2023.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/14_guia_de_recomendaciones_para_un_menu_libre_de_gluten_seguro_segunda_edicion.pdf
+    sha256: ec0a584a673029c8229c3cdc59c9c30fbc908a300b5129272a99e23696c5a664
+    paginas: [[7, 28], 31]
+    paginas_ocr: []
+    # Los puntos claves (p. 9), el diagrama de flujo (p. 17) y los recuadros de la solución
+    # de alcohol (p. 27) son imágenes.
+    paginas_figura: [9, 17, 27]
+    limpieza: []
+    verificaciones:
+      - {pagina: 7, contiene: "resulta fundamental incluir diariamente una variedad de alimentos que aporten todos los nutrientes esenciales"}
+      - {pagina: 8, contiene: "es recomendable que se consuman únicamente aquellos alimentos que estén autorizados como libres de gluten"}
+      - {pagina: 15, contiene: "se recomienda evitar su utilización en el menú LG, o bien, informar acerca de su presencia"}
+
+  - id: "15"
+    clave: ERC
+    titulo: "Guía nacional de manejo de la enfermedad renal crónica en adultos en el primer nivel de atención"
+    organismo: Ministerio de Salud de la Nación
+    anio: 2022
+    idioma: es
+    alcance: renal
+    licencia: "Sin condiciones registradas (publicada en el sitio de Salud de Neuquén; pendiente de confirmar)"
+    url: https://salud.neuquen.gob.ar/guias-2/
+    url_pdf: https://salud.neuquen.gob.ar/wp-content/uploads/2024/10/Guia-Nacional-de-Manejo-de-la-ERC-en-adultos-en-el-PNA.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/15_guia_nacional_de_manejo_de_la_enfermedad_renal_cronica_en_adultos_en_el_primer_nivel_de_atencio.pdf
+    sha256: 270dff5366585797fb2a3d141c93a606653413bf778b35822bb8af8bc1d8e864
+    paginas: [[7, 9], [16, 19], [31, 33]]
+    paginas_ocr: []
+    limpieza: []
+    verificaciones: []
+
+  - id: "31"
+    clave: DLP
+    titulo: "Guía nacional de recomendaciones para el abordaje de las dislipemias del adulto"
+    organismo: Ministerio de Salud Pública de Uruguay
+    anio: 2024
+    idioma: es
+    alcance: cardiovascular
+    licencia: "Información de carácter público (términos del portal del MSP)"
+    url: https://www.gub.uy/ministerio-salud-publica/comunicacion/publicaciones
+    url_pdf: "https://www.gub.uy/ministerio-salud-publica/sites/ministerio-salud-publica/files/documentos/publicaciones/MSP_GUIA_%20ABORDAJE_DISLIPEMIAS_ADULTO_CORREGIDO_5_02%20(1).pdf"
+    archivo: fuentes-t46/dislipemias-uy-2024.pdf
+    sha256: d796f95f45f6d4673a9e7d9995bcd13f82d22f6d7e7c38d383216b30622a6fdd
+    paginas: [[58, 62]]
+    paginas_ocr: []
+    limpieza: []
+    verificaciones: []
+
+  # Poblaciones (T79, DA-65). Solo las páginas de pautas alimentarias: sin antropometría,
+  # requerimientos por nutriente ni dosis de suplementos.
+  - id: "17"
+    clave: EMB
+    titulo: "Nutrición y embarazo. Recomendaciones en nutrición para los equipos de salud"
+    organismo: Ministerio de Salud de la Nación (Dirección Nacional de Maternidad e Infancia)
+    anio: 2012
+    idioma: es
+    alcance: embarazo
+    licencia: "Sin declaración propia; documento del MSAL publicado en el portal de salud de Mendoza"
+    url: https://salud.neuquen.gob.ar/guias-2/
+    url_pdf: https://www.mendoza.gov.ar/wp-content/uploads/sites/7/2020/12/Nutricion-y-embarazo-recomendaciones.pdf
+    archivo: corpus-v1/03_solo_consulta/pdf/17_nutricion_y_embarazo_recomendaciones_en_nutricion_para_los_equipos_de_salud.pdf
+    sha256: 662177938c5fec482b5660d819c08406b36522a82ed1321df9c4b2e881cf894f
+    # Fuera: la portada (1), la técnica de medición (3), la dosis de hierro (10), la
+    # lactancia sin pautas alimentarias (16) y la gráfica, que es una imagen (17).
+    paginas: [2, [4, 9], [11, 15], 18]
+    paginas_ocr: []
+    limpieza: ['- \d{1,2} -']
+    verificaciones:
+      - {pagina: 5, contiene: "realizar al menos 4 comidas al día y no saltear comidas"}
+      - {pagina: 6, contiene: "reemplazar lácteos enteros por lácteos descremados"}
+      - {pagina: 9, contiene: "durante el segundo y tercer trimestre"}
+
+  - id: "18"
+    clave: EMBUY
+    titulo: "Pautas de atención nutricional de la mujer durante el embarazo y la lactancia (embarazo)"
+    organismo: Ministerio de Salud Pública de Uruguay
+    anio: 2024
+    idioma: es
+    alcance: embarazo
+    licencia: "Información de carácter público (términos del portal del MSP)"
+    url: https://www.gub.uy/ministerio-salud-publica/comunicacion/publicaciones/pautas-atencion-nutricional-mujer-durante-embarazo-lactancia
+    url_pdf: https://www.gub.uy/ministerio-salud-publica/sites/ministerio-salud-publica/files/documentos/publicaciones/MSP_ATENCION_NUTRICIONAL_MUJER_DURANTE_EMBARAZO_LACTANCIA.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/18_pautas_de_atencion_nutricional_de_la_mujer_durante_el_embarazo_y_la_lactancia.pdf
+    sha256: ac2b8f2d208b79c466f18caac17d08e4d74b936b2d2711367b86fc673ea75ba7
+    # Hidratos y fibra, pescado, complicaciones, enfermedades transmitidas por alimentos y
+    # mensajes clave. La lactancia es el documento 18L, del mismo archivo.
+    paginas: [[33, 34], 39, [65, 75]]
+    paginas_ocr: []
+    limpieza: ['Pautas de atención nutricional de la mujer durante el embarazo y la lactancia', '\d{1,3}']
+    verificaciones:
+      - {pagina: 39, contiene: "preferentemente pescados grasos por su mayor contenido"}
+      - {pagina: 74, contiene: "Disfrutar la comida: comer despacio"}
+
+  - id: "18L"
+    clave: LAC
+    titulo: "Pautas de atención nutricional de la mujer durante el embarazo y la lactancia (lactancia)"
+    organismo: Ministerio de Salud Pública de Uruguay
+    anio: 2024
+    idioma: es
+    alcance: lactancia
+    licencia: "Información de carácter público (términos del portal del MSP)"
+    url: https://www.gub.uy/ministerio-salud-publica/comunicacion/publicaciones/pautas-atencion-nutricional-mujer-durante-embarazo-lactancia
+    url_pdf: https://www.gub.uy/ministerio-salud-publica/sites/ministerio-salud-publica/files/documentos/publicaciones/MSP_ATENCION_NUTRICIONAL_MUJER_DURANTE_EMBARAZO_LACTANCIA.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/18_pautas_de_atencion_nutricional_de_la_mujer_durante_el_embarazo_y_la_lactancia.pdf
+    sha256: ac2b8f2d208b79c466f18caac17d08e4d74b936b2d2711367b86fc673ea75ba7
+    # "Nutrición de la mujer en período de lactancia", sin los micronutrientes y las
+    # tablas (114 a 119): posparto, edulcorantes, alcohol y cafeína.
+    paginas: [[108, 113], [120, 122]]
+    paginas_ocr: []
+    limpieza: ['Pautas de atención nutricional de la mujer durante el embarazo y la lactancia', '\d{1,3}']
+    verificaciones:
+      - {pagina: 109, contiene: "la dieta materna durante la lactancia puede brindar"}
+
+  - id: "19"
+    clave: PM
+    titulo: "Manual de alimentación para personas mayores. Herramientas para los equipos de salud que acompañan a personas mayores"
+    organismo: Ministerio de Salud de la Nación
+    # Sin fecha editorial: el archivo está alojado en 2023 (corpus-v1, bibliografía 19).
+    anio: 2023
+    idioma: es
+    alcance: personas_mayores
+    licencia: "CC BY 4.0 (términos de argentina.gob.ar; sin declaración propia)"
+    url: https://www.argentina.gob.ar/sites/default/files/bancos/2023-12/salud_alimentacion_dipam_7122023.pdf
+    url_pdf: https://www.argentina.gob.ar/sites/default/files/bancos/2023-12/salud_alimentacion_dipam_7122023.pdf
+    archivo: corpus-v1/02_fuentes_por_revisar/pdf/19_manual_de_alimentacion_para_personas_mayores_herramientas_para_los_equipos_de_salud_que_acompan.pdf
+    sha256: 4f7a89e3e2cb7a1d5b8ec531a3bb551522a7a5da3038e709c2cc36f154817c47
+    # Cada página del PDF son dos impresas. La parte 2 (pp. impresas 22 a 53): deficiencias
+    # nutricionales, las GAPA adaptadas a personas mayores y situaciones especiales.
+    paginas: [[12, 27]]
+    paginas_ocr: []
+    limpieza:
+      - 'MANUAL DE ALIMENTACIÓN PARA PERSONAS MAYORES'
+      - '\d{1,2} HERRAMIENTAS PARA LOS EQUIPOS DE SALUD QUE ACOMPAÑAN A PERSONAS MAYORES'
+      - '\d{1,2}'
+    verificaciones:
+      - {pagina: 16, contiene: "Conocer las frutas y verduras de estación"}
+      - {pagina: 20, contiene: "El huevo es un alimento fácil de conservar"}
+      - {pagina: 24, contiene: "consumir al menos ocho vasos de agua segura"}
