@@ -119,7 +119,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Changed
 
-- **Plantilla `plan_proposal_v13`, la vigente** (T51, DA-60). Es la v12 con la regla 11 ampliada: cada opción del desayuno suma una fruta fresca como ítem si no la tiene, con las excepciones de la fruta de postre (opción con fruta, o condición que alcanza a las frutas). Si la opción es una receta, sus `ingredients` dicen si ya tiene fruta. La merienda no cambia. Fuente: el día de ejemplo de MAN p. 20 (PA-GEN-11).
+- **Plantilla `plan_proposal_v16`, la vigente** (T83, DA-66). Es la v15 con textos que no nombran el contexto, el catálogo, el registro ni la bibliografía (reglas 8 y 9): "Querés bajar de peso", no "Tu objetivo registrado es…"; "Reducí la sal", no "La guía recomienda…". La fuente va solo en `citations`.
+  - **Medición** (17/12/2026, 12 casos, N=10, frente a la v15): planes con lenguaje de sistema de 57 a 0 de 120, y con "la guía" de 20 a 0. Planes sin citas, 2 de 120. Frente a la v13, ningún indicador empeora más allá del ruido.
+- **Plantilla `plan_proposal_v15`** (T83, DA-66). Fue el paso previo a la v16. Es la v13 con la regla 6 ampliada: si hay un fragmento pertinente, `contextual_recommendations` incluye al menos una recomendación de alimentación con su cita, primero de la guía propia del paciente. Si ninguno es pertinente, no se cita. Planes sin citas: de 30 a 3 de 120. El contrato no cambia.
+- **Plantilla `plan_proposal_v13`** (T51, DA-60). Fue la vigente hasta la v16. Es la v12 con la regla 11 ampliada: cada opción del desayuno suma una fruta fresca como ítem si no la tiene, con las excepciones de la fruta de postre (opción con fruta, o condición que alcanza a las frutas). Si la opción es una receta, sus `ingredients` dicen si ya tiene fruta. La merienda no cambia. Fuente: el día de ejemplo de MAN p. 20 (PA-GEN-11).
   - **Medición** (09/12/2026, frente a la corrida del cambio 4 del catálogo):
     - la fruta en el desayuno pasa de 65,2 % a 99 % (más allá del ruido);
     - en C8, el desayuno y la merienda completos (PA-OBE-06) pasan de 48,3 % a 71,2 %;
@@ -146,6 +149,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
   El contrato no cambia. La medición está en `docs/mediciones-de-generacion/` del repo raíz (08/12/2026, corridas A' y B').
 - **`catalog.foods[].group_code` pasa a ser opcional en `POST /plan-proposals`** (T54; DA-40). El backend deja de ofrecer los grupos que contienen algo excluido para el paciente, y sus alimentos aptos viajan sin grupo. Un `group_code` informado que no está en `food_groups` sigue dando `422`. La plantilla no cambia. Se despliega antes que el backend que lo usa. Contrato versionado y copia del backend actualizados con `npm run contract:ia:update`.
 - Construcción directa de `ContractViolation`, sin el helper delegador `_violation`. Se conservan los mensajes, ubicaciones y orden de las validaciones; prompts, parámetros y contrato sin cambios.
+- **`orjson` sale de las dependencias** (T83). La 3.13.0, la última, tiene cuatro vulnerabilidades sin versión corregida (PYSEC-2026-4403 a 4406), y `pip-audit` cortaba la CI. La pedía solo `langsmith`, que llega por `langchain-core`: `langsmith` pasa de 0.16.10 a 0.16.12, que usa `meteorjson` 3.13.0, el fork con las correcciones. Trail of Bits lo mantiene hasta el 31/05/2027. El código del servicio no cambia.
 - **La CI ya no controla el tamaño de la imagen.** El límite de 0,5 GB venía del plan de despliegue en Cloud Run y no aplica al staging en OCI (DA-14; ver `docs/estrategia-de-despliegue.md` en el repo raíz). ONNX Runtime en vez de PyTorch se mantiene.
 
 ## [0.0.3] - 2026-11-01

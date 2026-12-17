@@ -19,7 +19,7 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 # La versión por defecto. AI_PLAN_TEMPLATE elige otra publicada, para comparar
 # plantillas sin desplegar código (T41); la traza registra la que se usó.
-PLAN_PROPOSAL_TEMPLATE_VERSION = "plan_proposal_v13"
+PLAN_PROPOSAL_TEMPLATE_VERSION = "plan_proposal_v16"
 
 # Lo que dice la sección de bibliografía cuando no hay fragmentos (vacía, deshabilitada
 # o caída): la plantilla pide entonces la regla de la v9, sin afirmaciones clínicas.
