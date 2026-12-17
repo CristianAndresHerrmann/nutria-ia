@@ -42,10 +42,14 @@ TEMPLATE_HASHES = {
     "plan_proposal_v11": "1a61d87adca2bce9c8562309a46d95dc51c8db29b49a0f7189b9b9c49d6cf5f1",
     # La v11 con la sección de cada fragmento y sin indicaciones para un grupo que el contexto no confirma (T51). No es la vigente.
     "plan_proposal_v12": "b4d1b55618c7aba9b33c6cc822147bd42b0bef0b07e103ac4ec658dfa884decd",
-    # La v12 con una fruta fresca como ítem en cada opción del desayuno que no la tenga (T51, PA-GEN-11). La vigente.
+    # La v12 con una fruta fresca como ítem en cada opción del desayuno que no la tenga (T51, PA-GEN-11). No es la vigente.
     "plan_proposal_v13": "3c46231cde088143f406a94a95f92136788b9611f179d4a737f5e84d3f6b1dcf",
     # La v13 con cada comida armada con los grupos que un fragmento dice que lleva (T51). Medida, no se adopta.
     "plan_proposal_v14": "fdc0d4f0e46f50b491340605788881e2e62f7a9c698ca2cc94e7278777689248",
+    # La v13 con al menos una recomendación de alimentación citada si hay un fragmento pertinente (T83). No es la vigente.
+    "plan_proposal_v15": "f61726196b5674921adabf37cc3c083b5af311461ea91d5e54a6b6d97882aae7",
+    # La v15 con textos que no dicen de dónde sale la información (T83). La vigente.
+    "plan_proposal_v16": "ac3263b48d2972c586adb8895b86b03c3dd1f025b4f178d09f47dbff3b573415",
 }
 
 
@@ -80,7 +84,7 @@ def test_la_vigente_pide_orientar_la_propuesta_al_objetivo_y_lleva_el_objetivo_e
 
     prompt = render_plan_prompt(request)
 
-    assert PLAN_PROPOSAL_TEMPLATE_VERSION == "plan_proposal_v13"
+    assert PLAN_PROPOSAL_TEMPLATE_VERSION == "plan_proposal_v16"
     assert 'Si figura "goal"' in prompt
     assert '"goal": "Ordenar las comidas de la semana"' in prompt
 
@@ -246,6 +250,40 @@ def test_la_v14_arma_cada_comida_con_los_grupos_que_dice_un_fragmento_salvo_lo_o
     assert 'Lo que el fragmento presenta como optativo ("se pueden incluir") no hace falta sumarlo.' in v14
     assert "Lo mismo en cada opción del desayuno" in v14
     assert "qué grupos de alimentos lleva una comida" not in v13
+
+
+def test_la_v15_pide_una_recomendacion_citada_si_hay_un_fragmento_pertinente_sin_forzarla():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    v15 = render_plan_prompt(request, "plan_proposal_v15", [SECTIONED])
+    v13 = render_plan_prompt(request, "plan_proposal_v13", [SECTIONED])
+
+    assert uses_fragments("plan_proposal_v15")
+    assert '"contextual_recommendations" incluye al menos una recomendación de alimentación' in v15
+    assert "Buscá primero en la guía que trata su patología" in v15
+    assert "Si ninguno es pertinente, no cites: no fuerces una cita." in v15
+    # Sin fragmentos sigue valiendo la regla de la v11, y la v15 no hereda la de la v14.
+    assert "Ningún texto queda vacío, haya fragmentos o no." in v15
+    assert "Si la bibliografía dice que no hay fragmentos" in v15
+    assert "qué grupos de alimentos lleva una comida" not in v15
+    assert "incluye al menos una recomendación de alimentación" not in v13
+
+
+def test_la_v16_pide_textos_que_no_dicen_de_donde_sale_la_informacion():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    v16 = render_plan_prompt(request, "plan_proposal_v16", [SECTIONED])
+    v15 = render_plan_prompt(request, "plan_proposal_v15", [SECTIONED])
+
+    assert uses_fragments("plan_proposal_v16")
+    assert "ni dice de dónde sale la información" in v16
+    assert '"Querés bajar de peso", no "Tu objetivo registrado es bajar de peso"' in v16
+    assert 'La fuente va solo en "citations".' in v16
+    # La v15 le daba al modelo la palabra que los textos repetían.
+    assert "es el objetivo que la persona nutricionista registró" in v15
+    assert "es el objetivo que la persona nutricionista registró" not in v16
+    # Lo que sumó la v15 sigue.
+    assert "incluye al menos una recomendación de alimentación" in v16
 
 
 def test_solo_la_v10_lleva_bibliografia_y_la_v9_queda_igual():
