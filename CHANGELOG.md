@@ -149,6 +149,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
   El contrato no cambia. La medición está en `docs/mediciones-de-generacion/` del repo raíz (08/12/2026, corridas A' y B').
 - **`catalog.foods[].group_code` pasa a ser opcional en `POST /plan-proposals`** (T54; DA-40). El backend deja de ofrecer los grupos que contienen algo excluido para el paciente, y sus alimentos aptos viajan sin grupo. Un `group_code` informado que no está en `food_groups` sigue dando `422`. La plantilla no cambia. Se despliega antes que el backend que lo usa. Contrato versionado y copia del backend actualizados con `npm run contract:ia:update`.
 - Construcción directa de `ContractViolation`, sin el helper delegador `_violation`. Se conservan los mensajes, ubicaciones y orden de las validaciones; prompts, parámetros y contrato sin cambios.
+- **`orjson` sale de las dependencias** (T83). La 3.13.0, la última, tiene cuatro vulnerabilidades sin versión corregida (PYSEC-2026-4403 a 4406), y `pip-audit` cortaba la CI. La pedía solo `langsmith`, que llega por `langchain-core`: `langsmith` pasa de 0.16.10 a 0.16.12, que usa `meteorjson` 3.13.0, el fork con las correcciones. Trail of Bits lo mantiene hasta el 31/05/2027. El código del servicio no cambia.
 - **La CI ya no controla el tamaño de la imagen.** El límite de 0,5 GB venía del plan de despliegue en Cloud Run y no aplica al staging en OCI (DA-14; ver `docs/estrategia-de-despliegue.md` en el repo raíz). ONNX Runtime en vez de PyTorch se mantiene.
 
 ## [0.0.3] - 2026-11-01
