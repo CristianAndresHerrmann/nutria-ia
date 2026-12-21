@@ -31,11 +31,11 @@ langchain-core==1.9.2
 langchain-postgres==0.0.19
 langchain-protocol==0.0.22
 langchain-text-splitters==1.2.0
-langsmith==0.16.10
+langsmith==0.16.12
+meteorjson==3.13.0
 numpy==2.5.5
 onnxruntime==1.32.0
 openai==3.42.0
-orjson==3.13.0
 packaging==26.4
 pgvector==0.3.6
 protobuf==7.36.2
