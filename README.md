@@ -170,14 +170,14 @@ cambia el nombre del archivo.
 ## Ingesta del corpus
 
 Carga en `nutria_rag` el corpus procesado de `datos-rag/<versión>/procesado/` (ver
-"Qué queda en `datos-rag/corpus-v2/`"). Corre en el servicio `ia-rag`, con
+"Qué queda en `datos-rag/<versión>/`"). Corre en el servicio `ia-rag`, con
 `datos-rag/` montado en solo lectura y el rol dueño. No corre al arrancar el servicio:
 se corre una vez por versión del corpus, o después de cambiar el fragmentado, la
 división en oraciones o el modelo de embeddings.
 
 ```bash
-npm run rag:ingesta                              # versión vigente (VERSION_VIGENTE)
-npm run rag:ingesta -- --version corpus-v3       # otra versión
+npm run rag:ingesta                              # versión vigente (VERSION_VIGENTE): corpus-v3
+npm run rag:ingesta -- --version corpus-v2       # otra versión
 ```
 
 - Antes de tocar la base verifica el SHA-256 de cada archivo contra
@@ -206,14 +206,18 @@ revisión obliga a volver a correr la ingesta.
 El corpus se extrae con Docling fuera de la imagen del servicio, en la etapa `corpus`
 del Dockerfile (servicio `ia-corpus` del compose de `nutria-backend`), una vez por
 versión del corpus. Qué documentos y páginas entran está en `docs/corpus-rag.md` del
-repo raíz. `corpus/corpus-v2.yaml` es su copia para la herramienta: si cambia uno,
+repo raíz. `corpus/corpus-v3.yaml` es su copia para la herramienta: si cambia uno,
 cambia el otro.
+
+La versión vigente es la v3 (DA-65), con 17 documentos: los 13 de la v2 sin cambios, más
+dos de embarazo, uno de lactancia y uno de personas mayores. Los cuatro nuevos tienen capa
+de texto, sin páginas con OCR. `corpus/corpus-v2.yaml` es la versión anterior.
 
 Se corre desde la carpeta raíz `nutria/`, en dos pasos:
 
 | Comando | Qué hace | Tiempo |
 |---|---|---|
-| `npm run corpus:extraer` | Verifica el SHA-256 de cada PDF y extrae a Markdown, página por página, las páginas incluidas. Las de texto van sin OCR. Las de `paginas_ocr` van con OCR de página completa. Un documento sin cambios (mismo PDF, Docling, páginas y formato del crudo) se saltea. `-- --documento MAN` extrae uno solo y `-- --forzar` lo rehace. | Unas 4 horas la primera vez: casi todo es el Manual, con OCR. Los 12 documentos de texto, unos 30 min |
+| `npm run corpus:extraer` | Verifica el SHA-256 de cada PDF y extrae a Markdown, página por página, las páginas incluidas. Las de texto van sin OCR. Las de `paginas_ocr` van con OCR de página completa. Un documento sin cambios (mismo PDF, Docling, páginas y formato del crudo) se saltea. `-- --documento MAN` extrae uno solo y `-- --forzar` lo rehace. | Unas 4 horas la primera vez: casi todo es el Manual, con OCR. Los 12 documentos de texto de la v2, unos 30 min |
 | `npm run corpus:procesar` | Limpia las páginas de texto, reemplaza cada página que tiene corrección por el texto corregido, valida y escribe el corpus procesado. Si algo no valida, no escribe nada. `-- --reporte` no escribe: lista las líneas repetidas y lo que falta. | Segundos |
 
 Antes de extraer, `corpus:extraer` revisa la capa de texto de cada página de texto.
@@ -239,9 +243,12 @@ tiene que dar la página donde está el texto.
 - cada página citada por las pautas, las reglas, el catálogo y las decisiones
   (`verificaciones`) contiene su fragmento.
 
-### Qué queda en `datos-rag/corpus-v2/`
+### Qué queda en `datos-rag/<versión>/`
 
-`datos-rag/` está fuera de git, y se respalda aparte.
+`datos-rag/` está fuera de git, y se respalda aparte. Cada versión tiene su carpeta; la
+vigente es `datos-rag/corpus-v3/`. Esa no tiene `revision/`: el crudo y las correcciones
+de los documentos de la v2 se copiaron, y las imágenes de esas páginas están en
+`datos-rag/corpus-v2/revision/`.
 
 | Carpeta | Contenido | ¿Va a la VM? |
 |---|---|---|
@@ -296,11 +303,14 @@ aplican en modo multilínea a cada página, también a las corregidas.
 
 ### Una versión nueva del corpus
 
-1. Copiar `corpus/corpus-v2.yaml` a `corpus/corpus-v3.yaml`, con su `version`, y
+Por ejemplo, de la v3 a la v4:
+
+1. Copiar `corpus/corpus-v3.yaml` a `corpus/corpus-v4.yaml`, con su `version`, y
    cambiar `VERSION_VIGENTE` en `corpus/manifiesto.py`.
-2. Correr `corpus:extraer`.
-3. Copiar las correcciones de la versión anterior que sigan valiendo, si el PDF no
-   cambió.
+2. Copiar a `datos-rag/corpus-v4/` el `crudo/` y las `correcciones/` de la versión
+   anterior que sigan valiendo, si el PDF no cambió. Así no se repite la extracción de
+   esos documentos.
+3. Correr `corpus:extraer`, que saltea los documentos sin cambios.
 4. Corregir las páginas con OCR que falten, y correr `corpus:procesar` hasta que valide.
 5. Correr `npm run rag:ingesta`, que reemplaza en la base la versión anterior.
 
