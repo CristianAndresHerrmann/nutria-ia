@@ -13,6 +13,7 @@ from pathlib import Path
 from string import Template
 
 from app.schemas.plan_proposal import PlanProposalRequest
+from app.schemas.recipe_proposal import RecipeProposalRequest
 from app.schemas.recuperacion import RetrievedFragment
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -20,6 +21,9 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 # La versión por defecto. AI_PLAN_TEMPLATE elige otra publicada, para comparar
 # plantillas sin desplegar código (T41); la traza registra la que se usó.
 PLAN_PROPOSAL_TEMPLATE_VERSION = "plan_proposal_v16"
+
+# La de la generación de recetas (T69). Sin variable de entorno: hay una sola publicada.
+RECIPE_PROPOSAL_TEMPLATE_VERSION = "recipe_proposal_v1"
 
 # Lo que dice la sección de bibliografía cuando no hay fragmentos (vacía, deshabilitada
 # o caída): la plantilla pide entonces la regla de la v9, sin afirmaciones clínicas.
@@ -77,3 +81,7 @@ def render_plan_prompt(
         fragments=render_fragments(fragments),
         fragments_with_sections=render_fragments(fragments, sections=True),
     )
+
+
+def render_recipe_prompt(request: RecipeProposalRequest, version: str = RECIPE_PROPOSAL_TEMPLATE_VERSION) -> str:
+    return Template(load_template(version)).substitute(context=request.model_dump_json(indent=2))

@@ -1,6 +1,6 @@
 """JSON Schema de la salida estructurada que se le pide al proveedor.
 
-Se deriva del contrato (`PlanProposal`) y se reduce al subconjunto que aceptan los dos
+Se deriva del contrato de cada propuesta (`PlanProposal`, `RecipeProposal`) y se reduce al subconjunto que aceptan los dos
 proveedores en modo estricto: sin `$ref`, uniones como `anyOf`, todas las propiedades
 requeridas (las opcionales admiten `null`) y sin títulos ni descripciones, así lo único
 que instruye al modelo es la plantilla versionada.
@@ -9,14 +9,31 @@ Lo que se descarta (largos de texto, patrón de los códigos) lo sigue exigiendo
 validación estricta del servicio: el esquema guía al modelo, no reemplaza al contrato.
 """
 
+from dataclasses import dataclass
+
+from pydantic import BaseModel
+
 from app.schemas.plan_proposal import PlanProposal
+from app.schemas.recipe_proposal import RecipeProposal
 
 _KEPT = {"type", "additionalProperties", "enum", "minItems", "maxItems"}
 
 
-def response_schema(exclude: frozenset[str] = frozenset()) -> dict:
+@dataclass(frozen=True)
+class OutputFormat:
+    """Qué se le pide al proveedor: el nombre del formato y el modelo del que sale."""
+
+    name: str
+    model: type[BaseModel]
+
+
+PLAN_PROPOSAL = OutputFormat("plan_proposal", PlanProposal)
+RECIPE_PROPOSAL = OutputFormat("recipe_proposal", RecipeProposal)
+
+
+def response_schema(output_format: OutputFormat = PLAN_PROPOSAL, exclude: frozenset[str] = frozenset()) -> dict:
     """`exclude`: palabras clave que un proveedor no acepta, además de las descartadas."""
-    schema = PlanProposal.model_json_schema()
+    schema = output_format.model.model_json_schema()
     return _strict(schema, schema.get("$defs", {}), _KEPT - exclude)
 
 

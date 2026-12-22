@@ -13,6 +13,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.schemas.generation import (
+    ContractViolation,
+    GenerationErrorCode,
+    ProviderCallInfo,
+)
 from app.schemas.recuperacion import FragmentCode, RetrievalInfo, RetrievedFragment
 
 # Los enums replican los de schema.prisma de nutria-backend.
@@ -374,11 +379,6 @@ class Citation(ContractModel):
         return self
 
 
-class ContractViolation(BaseModel):
-    loc: list[str | int]
-    msg: str
-
-
 class PlanProposal(ContractModel):
     """Propuesta del modelo (RF-34). Las recomendaciones clínicas no están: salen del
     catálogo que elige el profesional (DA-16), no las redacta la IA (DA-28). Solo el
@@ -454,23 +454,10 @@ class PlanProposal(ContractModel):
         return violations
 
 
-class GenerationInfo(BaseModel):
+class GenerationInfo(ProviderCallInfo):
     """Datos de la llamada al proveedor que el backend registra en ai_generation
     (RF-41, RNF-11)."""
 
-    provider: str
-    model: str
-    template_version: str
-    duration_ms: int
-    input_tokens: int | None = None
-    output_tokens: int | None = Field(default=None, description="Incluye los tokens de razonamiento.")
-    reasoning_tokens: int | None = Field(
-        default=None,
-        description="Parte de output_tokens que el modelo usó para razonar. Null si el proveedor no la informa.",
-    )
-    raw_response: str | None = Field(
-        default=None, description="Respuesta cruda del proveedor. Null solo si no respondió (timeout o falla)."
-    )
     retrieval: RetrievalInfo = Field(
         description="La recuperación del RAG: los fragmentos enviados en el prompt, o por qué no hubo (DA-55)."
     )
@@ -482,12 +469,6 @@ class PlanProposalResponse(BaseModel):
 
 
 # --- Errores controlados ---------------------------------------------------------
-
-
-class GenerationErrorCode(StrEnum):
-    provider_timeout = "PROVIDER_TIMEOUT"
-    provider_error = "PROVIDER_ERROR"
-    invalid_provider_output = "INVALID_PROVIDER_OUTPUT"
 
 
 class GenerationErrorDetails(BaseModel):

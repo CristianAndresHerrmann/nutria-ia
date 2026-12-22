@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health, plan_proposals
+from app.api import health, plan_proposals, recipe_proposals
 from app.config import get_settings
 from app.errors import GenerationError, generation_error_handler
 from app.prompts import require_template
@@ -33,7 +33,7 @@ app = FastAPI(
     title="nutria-ia",
     description="Servicio de generación asistida de NutrIA. Recibe un contexto anonimizado y devuelve "
     "una propuesta estructurada. No accede a la base ni aplica reglas clínicas.",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
 
@@ -41,3 +41,4 @@ app.add_exception_handler(GenerationError, generation_error_handler)
 
 app.include_router(health.router)
 app.include_router(plan_proposals.router)
+app.include_router(recipe_proposals.router)
