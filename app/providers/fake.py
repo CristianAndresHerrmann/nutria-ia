@@ -7,7 +7,9 @@ from app.providers.base import (
     ProviderOutput,
     ProviderTimeoutError,
 )
+from app.providers.schema import PLAN_PROPOSAL, RECIPE_PROPOSAL, OutputFormat
 from app.schemas.plan_proposal import FoodCategoryType, MealType, PlanProposalRequest
+from app.schemas.recipe_proposal import RecipeProposalRequest
 from app.schemas.recuperacion import RetrievedFragment
 
 
@@ -45,12 +47,23 @@ class FakeProvider:
         self.scenario = FakeScenario(scenario)
 
     async def generate(
-        self, prompt: str, request: PlanProposalRequest, fragments: Sequence[RetrievedFragment] = ()
+        self,
+        prompt: str,
+        request: PlanProposalRequest | RecipeProposalRequest,
+        fragments: Sequence[RetrievedFragment] = (),
+        output_format: OutputFormat = PLAN_PROPOSAL,
     ) -> ProviderOutput:
         if self.scenario is FakeScenario.timeout:
             raise ProviderTimeoutError("Timeout simulado")
         if self.scenario is FakeScenario.provider_error:
             raise ProviderFailureError("Falla simulada del proveedor")
+
+        if output_format is RECIPE_PROPOSAL:
+            recipe = simulated_recipe(request)
+            if self.scenario is FakeScenario.invalid_output:
+                recipe["calories"] = 450
+            # invalid_citation no aplica: una receta no lleva citas.
+            return ProviderOutput(text=json.dumps(recipe, ensure_ascii=False))
 
         proposal = simulated_proposal(request, fragments)
         if self.scenario is FakeScenario.invalid_output:
@@ -76,6 +89,23 @@ def simulated_proposal(request: PlanProposalRequest, fragments: Sequence[Retriev
         "thematic_recommendations": f"{_SIMULATED} Recomendaciones temáticas.",
         "meals": [_meal(meal_type, request) for meal_type in request.meal_types],
         "citations": citations,
+    }
+
+
+def simulated_recipe(request: RecipeProposalRequest) -> dict:
+    foods = []
+    for category in _MEAL_CATEGORIES[request.meal_type]:
+        food = next((food for food in request.foods if category in food.categories and food not in foods), None)
+        if food:
+            foods.append(food)
+    foods = foods or request.foods[:1]
+    return {
+        "name": f"Receta simulada {len(request.plan_recipes) + 1}",
+        "preparation": "1. Preparar los ingredientes.\n2. Combinar y servir.",
+        "cooking_method": request.cooking_methods[0].value,
+        "time_minutes": 20,
+        "meal_types": [request.meal_type.value],
+        "ingredients": [{"code": food.code, "quantity_description": "1 porción"} for food in foods],
     }
 
 

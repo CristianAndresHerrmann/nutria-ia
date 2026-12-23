@@ -50,6 +50,8 @@ TEMPLATE_HASHES = {
     "plan_proposal_v15": "f61726196b5674921adabf37cc3c083b5af311461ea91d5e54a6b6d97882aae7",
     # La v15 con textos que no dicen de dónde sale la información (T83). La vigente.
     "plan_proposal_v16": "ac3263b48d2972c586adb8895b86b03c3dd1f025b4f178d09f47dbff3b573415",
+    # La primera de la generación de recetas (T69, DA-70).
+    "recipe_proposal_v1": "c15bf8d92d6ce48e599dcc12ea236ff4bc74e79d056b115228d63d2ede61a90d",
 }
 
 

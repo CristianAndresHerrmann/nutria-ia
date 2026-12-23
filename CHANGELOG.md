@@ -6,6 +6,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Added
 
+- **Generación de recetas** (T69; DA-70; RF-39, RNF-07). `POST /recipe-proposals` propone una receta para una comida, con ingredientes que son códigos de los alimentos enviados. Versión del servicio 0.3.0.
+  - Entrada: comida, condiciones (tipo y nombre), cocina, comidas fuera de casa, categorías del objetivo, métodos de cocción permitidos, nombres de las recetas del borrador y alimentos. Un campo fuera del contrato da `422`.
+  - Salida: nombre, preparación, método, tiempo, tipos de comida e ingredientes con cantidades en medidas caseras. Un código que no se envió, un ingrediente o un tipo de comida repetido, o un método no permitido dan `502 INVALID_PROVIDER_OUTPUT`. Los demás errores son los de `POST /plan-proposals`.
+  - Plantilla `recipe_proposal_v1`. No usa el RAG: la respuesta no trae `retrieval`.
+  - Los proveedores reciben el formato de salida (`OutputFormat`); el simulado arma una receta determinística. El contrato de `POST /plan-proposals` no cambia.
+  - Contrato versionado y copia del backend actualizados con `npm run contract:ia:update`. Pruebas en `tests/test_recipe_proposals.py`.
 - **El RAG para todo paciente: consultas de base, restricciones, objetivos y población** (T79; DA-63, DA-64, DA-65).
   - **`consulta_v2`:** todo paciente suma 4 consultas de base (una alimentación saludable, solo en los documentos generales), y cada alergia, intolerancia o rechazo una consulta de reemplazo con su nombre de catálogo, también solo en los generales (a lo sumo 3). Las preferencias y las observaciones no entran. La lista nunca está vacía.
   - **`consulta_v3`:** el contrato suma `goal_categories` (reemplaza a `goal_category`, con siete categorías) y `population` (`child`, `adolescent`, `older_adult`, `pregnancy`, `lactation`), sin repetidos. Cada población y cada objetivo con persona suman tres consultas: `older_adult` → `personas_mayores`, `pregnancy` → `embarazo`, `lactation` → `lactancia`, `lose_weight` → `lose_weight`, y el resto solo en los generales. Mejorar hábitos y otro no suman consultas. Orden: patologías, poblaciones, objetivos, restricciones y base.

@@ -6,7 +6,6 @@ ni aplica reglas clínicas: eso es del backend (DA-01). Si la recuperación fall
 generación sigue sin fragmentos ni citas (`retrieval.status: unavailable`).
 """
 
-import asyncio
 import logging
 import time
 
@@ -24,10 +23,9 @@ from app.providers.base import (
     ProviderOutput,
     ProviderTimeoutError,
 )
+from app.schemas.generation import ContractViolation, GenerationErrorCode
 from app.schemas.plan_proposal import (
-    ContractViolation,
     GenerationErrorBody,
-    GenerationErrorCode,
     GenerationErrorDetails,
     GenerationErrorResponse,
     GenerationInfo,
@@ -37,18 +35,15 @@ from app.schemas.plan_proposal import (
 )
 from app.schemas.recuperacion import RetrievalInfo
 from app.services.citation_marks import without_citation_marks
+from app.services.generation import (
+    ERRORS,
+    call_data,
+    contract_violations,
+    with_timeout,
+)
 from app.services.recuperacion import Recuperador, desde_solicitud_de_plan
 
 logger = logging.getLogger(__name__)
-
-_ERRORS = {
-    GenerationErrorCode.provider_timeout: (504, "El proveedor de IA no respondió a tiempo"),
-    GenerationErrorCode.provider_error: (502, "El proveedor de IA falló al generar la propuesta"),
-    GenerationErrorCode.invalid_provider_output: (
-        502,
-        "La respuesta del proveedor de IA no respeta el contrato de la propuesta",
-    ),
-}
 
 
 async def generate_plan_proposal(
@@ -69,8 +64,8 @@ async def generate_plan_proposal(
     started = time.perf_counter()
 
     try:
-        output = await asyncio.wait_for(provider.generate(prompt, request, fragments), timeout=timeout_seconds)
-    except (TimeoutError, ProviderTimeoutError):
+        output = await with_timeout(provider.generate(prompt, request, fragments), timeout_seconds)
+    except ProviderTimeoutError:
         raise _error(
             GenerationErrorCode.provider_timeout, _generation(provider, template_version, started, retrieval)
         ) from None
@@ -83,11 +78,9 @@ async def generate_plan_proposal(
     try:
         proposal = PlanProposal.model_validate_json(output.text, strict=True)
     except ValidationError as exc:
-        violations = [
-            ContractViolation(loc=list(error["loc"]), msg=error["msg"])
-            for error in exc.errors(include_url=False, include_context=False, include_input=False)
-        ]
-        raise _error(GenerationErrorCode.invalid_provider_output, generation, violations) from None
+        raise _error(
+            GenerationErrorCode.invalid_provider_output, generation, contract_violations(exc)
+        ) from None
 
     # Las marcas de cita se quitan antes de validar el resto: un texto que solo tenía
     # marcas queda vacío y es una salida inválida. `raw_response` las conserva.
@@ -107,24 +100,14 @@ def _generation(
     retrieval: RetrievalInfo,
     output: ProviderOutput | None = None,
 ) -> GenerationInfo:
-    return GenerationInfo(
-        provider=provider.name,
-        model=provider.model,
-        template_version=template_version,
-        duration_ms=round((time.perf_counter() - started) * 1000),
-        input_tokens=output.input_tokens if output else None,
-        output_tokens=output.output_tokens if output else None,
-        reasoning_tokens=output.reasoning_tokens if output else None,
-        raw_response=output.text if output else None,
-        retrieval=retrieval,
-    )
+    return GenerationInfo(**call_data(provider, template_version, started, output), retrieval=retrieval)
 
 
 def _error(
     code: GenerationErrorCode, generation: GenerationInfo, violations: list[ContractViolation] | None = None
 ) -> GenerationError:
     _trace(code.value, generation)
-    status_code, message = _ERRORS[code]
+    status_code, message = ERRORS[code]
     body = GenerationErrorResponse(
         error=GenerationErrorBody(
             code=code,

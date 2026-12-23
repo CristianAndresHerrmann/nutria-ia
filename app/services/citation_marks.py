@@ -13,7 +13,8 @@ hablan de citas o fuentes. Un texto entre corchetes que no habla de citas queda.
 
 import re
 
-from app.schemas.plan_proposal import ContractViolation, PlanProposal
+from app.schemas.generation import ContractViolation
+from app.schemas.plan_proposal import PlanProposal
 
 TEXT_FIELDS = (
     "situational_diagnosis",
