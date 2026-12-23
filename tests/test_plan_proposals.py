@@ -361,7 +361,7 @@ def test_la_respuesta_trae_la_recuperacion_y_el_simulado_cita_un_fragmento_envia
 
     retrieval = body["generation"]["retrieval"]
     assert retrieval["status"] == "ok"
-    assert retrieval["query_version"] == "consulta_v3"
+    assert retrieval["query_version"] == "consulta_v5"
     assert retrieval["corpus_version"] == "corpus-prueba"
     codes = [fragment["code"] for fragment in retrieval["fragments"]]
     assert codes == [f"F{n}" for n in range(1, len(codes) + 1)]

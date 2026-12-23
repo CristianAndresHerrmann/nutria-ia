@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 DIRECTORIO_MANIFIESTOS = Path(__file__).parent
-VERSION_VIGENTE = "corpus-v3"
+VERSION_VIGENTE = "corpus-v4"
 DATOS_POR_DEFECTO = Path(os.environ.get("CORPUS_DATOS", "/datos-rag"))
 
 
@@ -48,6 +48,9 @@ class Documento:
     # Expresiones regulares de bloques de varias líneas que no son contenido de la guía
     # (los testimonios de pacientes de OBE). Se aplican a la página ya corregida.
     bloques_excluidos: tuple[str, ...] = ()
+    # Expresiones regulares que ninguna página ya procesada puede tener (cantidades,
+    # suplementos): un bloque excluido que deja de coincidir no pasa en silencio.
+    no_contiene: tuple[str, ...] = ()
     verificaciones: tuple[Verificacion, ...] = field(default_factory=tuple)
 
     @property
@@ -130,6 +133,7 @@ def _documento(datos: dict) -> Documento:
         paginas_figura=expandir_rangos(datos.get("paginas_figura", [])),
         limpieza=tuple(datos.get("limpieza", [])),
         bloques_excluidos=tuple(datos.get("bloques_excluidos", [])),
+        no_contiene=tuple(datos.get("no_contiene", [])),
         verificaciones=tuple(
             Verificacion(pagina=int(v["pagina"]), contiene=v.get("contiene", ""))
             for v in datos.get("verificaciones", [])

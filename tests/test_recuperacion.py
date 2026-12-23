@@ -1,4 +1,4 @@
-"""Recuperación del RAG (T49, T79; DA-55, puntos 4 y 5, DA-63 y DA-64), sin base ni modelo:
+"""Recuperación del RAG (T49, T79, T86; DA-55, puntos 4 y 5, DA-63, DA-64 y DA-71), sin base ni modelo:
 almacén y embeddings falsos de conftest.py."""
 
 import asyncio
@@ -9,6 +9,7 @@ from conftest import AlmacenFalso, EmbeddingsFalsos, candidato, recuperador_fals
 
 from app.schemas.plan_proposal import (
     PLAN_PROPOSAL_REQUEST_EXAMPLE,
+    ConditionType,
     GoalCategory,
     MealType,
     PlanProposalRequest,
@@ -17,6 +18,7 @@ from app.schemas.plan_proposal import (
 from app.services.recuperacion import (
     DatosDeConsulta,
     Parametros,
+    Restriccion,
     desde_solicitud_de_plan,
 )
 from app.services.recuperacion.almacen import url_asincronica
@@ -85,13 +87,11 @@ def test_bajar_de_peso_consulta_su_guia_y_otro_objetivo_solo_las_de_base():
     ("objetivo", "alcances", "persona"),
     [
         (GoalCategory.LOSE_WEIGHT, ("lose_weight", "general"), "una persona que necesita bajar de peso"),
-        (GoalCategory.MAINTAIN_WEIGHT, ("general",), "una persona que necesita mantener su peso"),
-        (GoalCategory.GAIN_WEIGHT, ("general",), "una persona con bajo peso que necesita subir de peso"),
-        (GoalCategory.GAIN_MUSCLE, ("general",), "una persona que quiere aumentar su masa muscular"),
-        (GoalCategory.SPORTS_PERFORMANCE, ("general",), "una persona que hace deporte"),
+        (GoalCategory.GAIN_MUSCLE, ("deporte", "general"), "una persona que quiere aumentar su masa muscular"),
+        (GoalCategory.SPORTS_PERFORMANCE, ("deporte", "general"), "una persona que hace deporte"),
     ],
 )
-def test_cada_objetivo_con_consultas_busca_en_sus_guias_y_en_las_generales(objetivo, alcances, persona):
+def test_cada_objetivo_con_guia_busca_en_sus_guias_y_en_las_generales(objetivo, alcances, persona):
     consultas = propias(armar(DatosDeConsulta(goal_categories=(objetivo,))))
 
     assert len(consultas) == 3
@@ -99,29 +99,61 @@ def test_cada_objetivo_con_consultas_busca_en_sus_guias_y_en_las_generales(objet
     assert all(persona in c.texto for c in consultas)
 
 
-def test_mejorar_habitos_y_otro_no_suman_consultas_propias():
-    assert set(GoalCategory) - set(ALCANCES_POR_OBJETIVO) == {GoalCategory.IMPROVE_HABITS, GoalCategory.OTHER}
-    datos = DatosDeConsulta(goal_categories=(GoalCategory.IMPROVE_HABITS, GoalCategory.OTHER))
-    assert propias(armar(datos)) == []
+@pytest.mark.parametrize(
+    "datos",
+    [
+        DatosDeConsulta(goal_categories=(GoalCategory.IMPROVE_HABITS, GoalCategory.OTHER)),
+        DatosDeConsulta(goal_categories=(GoalCategory.MAINTAIN_WEIGHT,)),
+        DatosDeConsulta(goal_categories=(GoalCategory.GAIN_WEIGHT,)),
+        DatosDeConsulta(population=(Population.CHILD,)),
+        DatosDeConsulta(population=(Population.ADOLESCENT,)),
+    ],
+)
+def test_un_objetivo_o_una_poblacion_sin_guia_deja_solo_las_consultas_de_base(datos):
+    assert [c.texto for c in armar(datos)] == BASE
+
+
+def test_las_tablas_de_alcances_cubren_todos_los_objetivos_y_poblaciones():
+    assert set(ALCANCES_POR_OBJETIVO) == set(GoalCategory)
+    assert set(ALCANCES_POR_POBLACION) == set(Population)
 
 
 @pytest.mark.parametrize(
     ("poblacion", "alcances", "persona"),
     [
-        (Population.CHILD, ("general",), "una niña o un niño"),
-        (Population.ADOLESCENT, ("general",), "una persona adolescente"),
         (Population.OLDER_ADULT, ("personas_mayores", "general"), "una persona mayor"),
         (Population.PREGNANCY, ("embarazo", "general"), "una mujer embarazada"),
         (Population.LACTATION, ("lactancia", "general"), "una mujer que amamanta"),
     ],
 )
-def test_cada_poblacion_busca_en_sus_guias_y_en_las_generales(poblacion, alcances, persona):
+def test_cada_poblacion_con_guia_busca_en_sus_guias_y_en_las_generales(poblacion, alcances, persona):
     consultas = propias(armar(DatosDeConsulta(population=(poblacion,))))
 
-    assert set(ALCANCES_POR_POBLACION) == set(Population)
     assert len(consultas) == 3
     assert {c.alcances for c in consultas} == {alcances}
     assert all(persona in c.texto for c in consultas)
+
+
+@pytest.mark.parametrize(
+    ("poblacion", "alcances"),
+    [
+        ((), set()),
+        ((Population.ADOLESCENT,), set()),
+        ((Population.OLDER_ADULT,), {("bajo_peso_mayores", "general")}),
+        ((Population.LACTATION, Population.OLDER_ADULT), {("bajo_peso_mayores", "general")}),
+    ],
+)
+def test_subir_de_peso_tiene_guia_propia_solo_para_personas_mayores(poblacion, alcances):
+    consultas = armar(DatosDeConsulta(goal_categories=(GoalCategory.GAIN_WEIGHT,), population=poblacion))
+
+    assert {c.alcances for c in consultas if "subir de peso" in c.texto} == alcances
+
+
+def test_un_adolescente_deportista_busca_solo_en_la_guia_de_deporte():
+    """La adolescencia no tiene guía: sus consultas le quitaban lugares a la de deporte (DA-71)."""
+    datos = DatosDeConsulta(goal_categories=(GoalCategory.SPORTS_PERFORMANCE,), population=(Population.ADOLESCENT,))
+
+    assert [c.alcances for c in propias(armar(datos))] == [("deporte", "general")] * 3
 
 
 def test_varios_objetivos_y_poblaciones_van_en_el_orden_del_enum_sin_repetidos():
@@ -158,8 +190,11 @@ def test_las_de_base_van_tambien_con_patologia_y_al_final():
 
 
 def test_cada_restriccion_consulta_su_reemplazo_en_los_generales_con_un_tope():
-    consultas = propias(armar(DatosDeConsulta(restricciones=("Lácteos", "lacteos", "Panificados  y harinas"))))
-    muchas = propias(armar(DatosDeConsulta(restricciones=tuple(f"Alimento {n}" for n in range(10)))))
+    rechazos = [Restriccion(ConditionType.rejection, n) for n in ("Lácteos", "lacteos", "Panificados  y harinas")]
+    consultas = propias(armar(DatosDeConsulta(restricciones=tuple(rechazos))))
+    muchas = propias(armar(DatosDeConsulta(
+        restricciones=tuple(Restriccion(ConditionType.intolerance, f"Alimento {n}") for n in range(10))
+    )))
 
     assert [c.texto for c in consultas] == [
         "qué alimentos reemplazan a lácteos para cubrir sus nutrientes en la alimentación de una persona que no consume lácteos",
@@ -172,11 +207,35 @@ def test_cada_restriccion_consulta_su_reemplazo_en_los_generales_con_un_tope():
     assert len(muchas) == MAX_RESTRICCIONES
 
 
+ALERGIA, INTOLERANCIA, RECHAZO = ConditionType.allergy, ConditionType.intolerance, ConditionType.rejection
+
+
+@pytest.mark.parametrize(
+    ("restricciones", "alcances"),
+    [
+        ([(INTOLERANCIA, "Leche")], [("lactosa", "general")]),
+        ([(INTOLERANCIA, "LÁCTEOS")], [("lactosa", "general")]),
+        ([(INTOLERANCIA, "Huevo")], [("general",)]),
+        # Un producto sin lactosa tiene las proteínas de la leche: no sirve para una alergia.
+        ([(ALERGIA, "Leche")], [("general",)]),
+        ([(RECHAZO, "Leche")], [("general",)]),
+        ([(INTOLERANCIA, "Leche"), (ALERGIA, "leche")], [("general",)]),
+        ([(INTOLERANCIA, "Leche"), (ALERGIA, "Lácteos")], [("general",), ("general",)]),
+        ([(INTOLERANCIA, "Leche"), (ALERGIA, "Huevo")], [("lactosa", "general"), ("general",)]),
+    ],
+)
+def test_solo_una_intolerancia_a_la_leche_busca_en_la_guia_de_lactosa(restricciones, alcances):
+    datos = DatosDeConsulta(restricciones=tuple(Restriccion(tipo, nombre) for tipo, nombre in restricciones))
+
+    assert [c.alcances for c in propias(armar(datos))] == alcances
+
+
 def test_el_orden_es_patologias_poblacion_objetivos_restricciones_y_base():
     consultas = armar(
         DatosDeConsulta(
             patologias=("Celiaquía",), goal_categories=(GoalCategory.LOSE_WEIGHT,),
-            population=(Population.PREGNANCY,), restricciones=("Huevo",),
+            population=(Population.PREGNANCY,),
+            restricciones=(Restriccion(ConditionType.allergy, "Huevo"),),
         )
     )
 
@@ -262,7 +321,9 @@ def test_la_consulta_no_lleva_datos_personales_ni_texto_libre_del_contexto():
     assert {texto for texto in info.queries} == {c.texto for c in armar(
         DatosDeConsulta(
             patologias=("Diabetes",), goal_categories=(GoalCategory.LOSE_WEIGHT,), population=(Population.OLDER_ADULT,),
-            meal_types=tuple(request.meal_types), restricciones=("Maní", "Leche", "Hígado"),
+            meal_types=tuple(request.meal_types), restricciones=(
+                Restriccion(ALERGIA, "Maní"), Restriccion(INTOLERANCIA, "Leche"), Restriccion(RECHAZO, "Hígado"),
+            ),
         )
     )}
 
@@ -283,7 +344,9 @@ def test_de_la_solicitud_toma_solo_patologias_objetivos_poblacion_restricciones_
     assert datos == DatosDeConsulta(
         patologias=("Celiaquía",), goal_categories=(GoalCategory.GAIN_WEIGHT, GoalCategory.IMPROVE_HABITS),
         population=(Population.OLDER_ADULT, Population.LACTATION), meal_types=tuple(body["meal_types"]),
-        restricciones=("Huevo", "Lácteos", "Legumbres"),
+        restricciones=(
+            Restriccion(ALERGIA, "Huevo"), Restriccion(INTOLERANCIA, "Lácteos"), Restriccion(RECHAZO, "Legumbres"),
+        ),
     )
 
 

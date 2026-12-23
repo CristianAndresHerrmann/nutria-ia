@@ -14,7 +14,9 @@ recuperación se evalúa aparte de la generación, sin llamar a ningún proveedo
   restricciones, que solo tiene las consultas de base: su recall es el de las pautas GEN.
 - **Poblaciones, aparte** (`consulta_v3`, corpus v3; T79, DA-64 y DA-65). Persona mayor,
   embarazo y lactancia no tienen pautas en la matriz de T57: se cuenta cuántos de los
-  fragmentos traídos son de las guías de su alcance. No entran en el recall.
+  fragmentos traídos son de las guías de su alcance. No entran en el recall. Desde
+  `consulta_v4` (corpus v4; T86, DA-71) se cuentan igual los objetivos con guía propia
+  (masa muscular y deporte), el bajo peso en personas mayores y la intolerancia a la leche.
 - **Barrido.** k por consulta, reparto con los generales, umbral, peso de MMR, búsqueda
   híbrida y cupo de las consultas de base, con el `Recuperador` y el almacén reales sobre
   `nutria_rag`, ordenado por recall DM2 y OBE, después por pautas GEN en todos los grupos,
@@ -49,7 +51,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.rag.embeddings import MODELO_EMBEDDINGS, E5Embeddings
-from app.schemas.plan_proposal import GoalCategory, Population
+from app.schemas.plan_proposal import ConditionType, GoalCategory, Population
 from app.services.recuperacion.almacen import (
     AlmacenPG,
     Busqueda,
@@ -57,7 +59,11 @@ from app.services.recuperacion.almacen import (
     Documento,
     EstadoCorpus,
 )
-from app.services.recuperacion.consultas import QUERY_VERSION, DatosDeConsulta
+from app.services.recuperacion.consultas import (
+    QUERY_VERSION,
+    DatosDeConsulta,
+    Restriccion,
+)
 from app.services.recuperacion.recuperador import Parametros, Recuperador
 
 
@@ -110,11 +116,18 @@ GRUPOS = {
     "GEN": DatosDeConsulta(),
 }
 
-# Cada población: sus datos de consulta y los documentos de su alcance (corpus v3).
+# Cada población u objetivo con guía propia: sus datos de consulta y los documentos de su
+# alcance (corpus v3 y v4).
 POBLACIONES = {
     "PM": (DatosDeConsulta(population=(Population.OLDER_ADULT,)), ("19",)),
     "EMB": (DatosDeConsulta(population=(Population.PREGNANCY,)), ("17", "18")),
     "LAC": (DatosDeConsulta(population=(Population.LACTATION,)), ("18L",)),
+    "MUS": (DatosDeConsulta(goal_categories=(GoalCategory.GAIN_MUSCLE,)), ("32", "33")),
+    "DEP": (DatosDeConsulta(goal_categories=(GoalCategory.SPORTS_PERFORMANCE,)), ("32", "33")),
+    "BPM": (
+        DatosDeConsulta(goal_categories=(GoalCategory.GAIN_WEIGHT,), population=(Population.OLDER_ADULT,)), ("35",),
+    ),
+    "LACT": (DatosDeConsulta(restricciones=(Restriccion(ConditionType.intolerance, "Leche"),)), ("36",)),
 }
 
 # La híbrida (RRF) no pasó de 10 de 13 en ninguna combinación de T49 (DA-58), ni k = 2:
@@ -136,6 +149,51 @@ class ResultadoGrupo:
     utiles: int
     fragmentos: int
     gen_cubiertas: list[str]
+
+
+class ConsultasEnMemoria:
+    """Los vectores de las consultas, calculados una sola vez: el barrido repite las mismas
+    consultas en cada combinación de parámetros, y el vector no depende de ellos."""
+
+    def __init__(self, embeddings: E5Embeddings) -> None:
+        self._embeddings = embeddings
+        self._vectores: dict[str, list[float]] = {}
+
+    def embed_query(self, texto: str) -> list[float]:
+        if texto not in self._vectores:
+            self._vectores[texto] = self._embeddings.embed_query(texto)
+        return self._vectores[texto]
+
+    def embed_documents(self, textos: list[str]) -> list[list[float]]:
+        return self._embeddings.embed_documents(textos)
+
+
+class BusquedasEnMemoria:
+    """Las búsquedas de `almacen`, hechas una sola vez: el umbral y el cupo de las consultas
+    de base se aplican después de buscar, así que el barrido repite las mismas."""
+
+    def __init__(self, almacen: AlmacenPG) -> None:
+        self._almacen = almacen
+        self._busquedas: dict[tuple, list[Candidato]] = {}
+        self._documentos: dict[frozenset[str], dict[str, Documento]] = {}
+
+    async def buscar(self, vector, texto, alcances, busqueda: Busqueda) -> list[Candidato]:
+        clave = (texto, alcances, busqueda)
+        if clave not in self._busquedas:
+            self._busquedas[clave] = await self._almacen.buscar(vector, texto, alcances, busqueda)
+        return self._busquedas[clave]
+
+    async def documentos(self, ids: set[str]) -> dict[str, Documento]:
+        clave = frozenset(ids)
+        if clave not in self._documentos:
+            self._documentos[clave] = await self._almacen.documentos(ids)
+        return self._documentos[clave]
+
+    async def estado(self) -> EstadoCorpus:
+        return await self._almacen.estado()
+
+    async def cerrar(self) -> None:
+        await self._almacen.cerrar()
 
 
 def _cubiertas(pautas, traidos: set[tuple[str, int]]) -> list[str]:
@@ -316,10 +374,10 @@ async def calibrar(args: argparse.Namespace) -> dict:
     settings = get_settings()
     if not settings.rag_database_url:
         raise SystemExit("Falta RAG_DATABASE_URL (la arma el compose desde nutria-backend/.env).")
-    embeddings = E5Embeddings()
+    embeddings = ConsultasEnMemoria(E5Embeddings())
     almacen = AlmacenPG(settings.rag_database_url, embeddings)
     # Sin tope de tiempo: se mide recall, no latencia.
-    recuperador = Recuperador(almacen, embeddings, habilitado=True, timeout_seconds=120)
+    recuperador = Recuperador(BusquedasEnMemoria(almacen), embeddings, habilitado=True, timeout_seconds=120)
     try:
         estado = await almacen.estado()
         if not estado.fragmentos:

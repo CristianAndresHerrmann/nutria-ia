@@ -13,8 +13,8 @@ Uso, desde la raíz `nutria/`: `npm run corpus:procesar [-- --reporte]`.
    Después saca de cada página, corregida o no, los `bloques_excluidos` del
    documento: bloques de varias líneas que no son contenido de la guía.
 3. Valida: están todas las páginas del manifiesto, ninguna página OCR o con
-   figuras sin corrección, y cada página citada contiene su fragmento de
-   verificación.
+   figuras sin corrección, cada página citada contiene su fragmento de
+   verificación, y ninguna tiene algo de `no_contiene` (cantidades, suplementos).
 4. Si todo da bien, escribe `procesado/` (lo que lee la ingesta, T48, y lo único que
    se copia a la VM): `documentos/<nombre>.jsonl`, una línea por página, y
    `manifiesto.json`. Si algo falla, no escribe nada.
@@ -173,6 +173,12 @@ def procesar_documento(
             por_pagina[v.pagina].texto
         ):
             errores.append(f"[{doc.nombre}] p. {v.pagina}: no contiene {v.contiene!r}")
+    for p in paginas:
+        for patron in doc.no_contiene:
+            if hallado := re.search(patron, p.texto, flags=re.IGNORECASE):
+                errores.append(
+                    f"[{doc.nombre}] p. {p.pagina_pdf}: contiene {hallado.group()!r}, que tenía que quedar afuera"
+                )
     return paginas, errores
 
 

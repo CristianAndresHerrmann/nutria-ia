@@ -72,7 +72,9 @@ class Parametros:
     cupo_base: int | None = 5
     # Similitud coseno mínima (1 - distancia) de un fragmento para entrar. e5 da
     # similitudes altas y juntas: los fragmentos de las consultas rondan 0,87 a 0,91.
-    umbral: float = 0.88
+    # Con 0,87 llegan masa muscular y bajo peso en mayores, que con 0,88 quedaban afuera, sin
+    # cambiar el recall ni las pautas GEN (DA-71).
+    umbral: float = 0.87
     fetch_k: int = 20
     lambda_mult: float = 0.7
     hibrida: bool = False

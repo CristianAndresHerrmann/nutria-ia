@@ -1,26 +1,28 @@
-"""Consultas de la recuperación, solo con datos estructurados (T49, T79; DA-55, punto 4,
-DA-63 y DA-64; RNF-07).
+"""Consultas de la recuperación, solo con datos estructurados (T49, T79, T86; DA-55, punto 4,
+DA-63, DA-64 y DA-71; RNF-07).
 
 Entran únicamente:
 - los nombres de las condiciones de tipo `pathology` (nombres del catálogo de patologías,
   que cura el administrador);
-- las categorías de objetivo (`goal_categories`): `lose_weight` tiene guía propia;
+- las categorías de objetivo (`goal_categories`): algunas tienen guía propia;
 - la población (`population`): franja de edad y estado fisiológico, que calcula el
   backend sin enviar fechas;
-- los nombres de catálogo del alimento o grupo de las alergias, intolerancias y rechazos;
+- el tipo y el nombre de catálogo del alimento o grupo de las alergias, intolerancias y
+  rechazos;
 - los tipos de comida pedidos.
 
 Nunca entran `goal` (texto libre), las observaciones de las condiciones, los textos de
 cocina, trabajo, hábitos o comidas fuera del hogar, ni las preferencias.
 
-Cada patología, población y objetivo dan varias consultas fijas, una por aspecto, y cada
-restricción una consulta de reemplazo. Mejorar hábitos y "otro" no suman consultas
-propias. Además, todo paciente suma las consultas de base: las de una alimentación
+Cada patología, y cada población y objetivo con guía propia, dan varias consultas fijas, una
+por aspecto, y cada restricción una consulta de reemplazo. Una población o un objetivo sin
+guía no suma consultas: buscaría lo mismo que las de base, y le quitaría lugares a las guías
+propias del paciente (DA-71). Además, todo paciente suma las consultas de base: las de una alimentación
 saludable, solo en los documentos generales (GAPA y su Manual, FAO/OMS). Así ningún
 paciente queda sin bibliografía, y las pautas generales llegan también al que tiene
-patología. Las frases están versionadas como `consulta_v3`. El
-prefijo `query: ` que exige e5 lo agrega `E5Embeddings.embed_query`. Cambiar una frase es
-una versión nueva: la versión viaja en `retrieval.query_version` y la calibración
+patología. Las frases y los alcances están versionados como `consulta_v5`. El
+prefijo `query: ` que exige e5 lo agrega `E5Embeddings.embed_query`. Cambiar una frase
+o un alcance es una versión nueva: la versión viaja en `retrieval.query_version` y la calibración
 (`app/rag/calibracion.py`) se vuelve a correr.
 """
 
@@ -37,10 +39,10 @@ from app.schemas.plan_proposal import (
     Population,
 )
 
-QUERY_VERSION = "consulta_v3"
+QUERY_VERSION = "consulta_v5"
 
 # El alcance de los documentos de interés general: toda consulta busca también en ellos, y
-# las consultas de base y de restricciones buscan solo en ellos.
+# las consultas de base y casi todas las de restricciones buscan solo en ellos.
 GENERAL = "general"
 
 # Nombre de patología del catálogo (normalizado con `normalizar`) → alcances del corpus
@@ -72,20 +74,26 @@ ALCANCES_POR_PATOLOGIA: dict[str, tuple[str, ...]] = {
     "enfermedad hepatica grasa": (),
 }
 
-# Objetivo → alcances. Una tupla vacía busca solo en los generales (no hay guía oficial
-# propia, DA-65). Mejorar hábitos y "otro" no están: no suman consultas.
+# Objetivo → alcances (DA-71). Una tupla vacía es un objetivo sin guía propia: no suma
+# consultas.
 ALCANCES_POR_OBJETIVO: dict[GoalCategory, tuple[str, ...]] = {
     GoalCategory.LOSE_WEIGHT: ("lose_weight",),
     GoalCategory.MAINTAIN_WEIGHT: (),
     GoalCategory.GAIN_WEIGHT: (),
-    # Sin guía oficial descargable de nutrición deportiva (la mini guía de CABA no está
-    # publicada como documento, DA-65): solo los generales.
-    GoalCategory.GAIN_MUSCLE: (),
-    GoalCategory.SPORTS_PERFORMANCE: (),
+    GoalCategory.GAIN_MUSCLE: ("deporte",),
+    GoalCategory.SPORTS_PERFORMANCE: ("deporte",),
+    GoalCategory.IMPROVE_HABITS: (),
+    GoalCategory.OTHER: (),
 }
 
-# Población → alcances, con el mismo criterio. La GAPA es para mayores de 2 años: niñez y
-# adolescencia no tienen guía oficial propia en el corpus (DA-65).
+# Objetivo y población → alcances, en lugar de los del objetivo solo (DA-71): subir de peso
+# tiene guía solo para las personas mayores.
+ALCANCES_POR_OBJETIVO_Y_POBLACION: dict[tuple[GoalCategory, Population], tuple[str, ...]] = {
+    (GoalCategory.GAIN_WEIGHT, Population.OLDER_ADULT): ("bajo_peso_mayores",),
+}
+
+# Población → alcances, con el mismo criterio. La GAPA es para mayores de 2 años: la niñez
+# y la adolescencia no tienen guía propia en el corpus (DA-65, DA-71).
 ALCANCES_POR_POBLACION: dict[Population, tuple[str, ...]] = {
     Population.CHILD: (),
     Population.ADOLESCENT: (),
@@ -94,18 +102,15 @@ ALCANCES_POR_POBLACION: dict[Population, tuple[str, ...]] = {
     Population.LACTATION: ("lactancia",),
 }
 
-# A quién nombra cada consulta. La patología va con su nombre del catálogo.
+# A quién nombra cada consulta, si tiene guía. La patología va con su nombre del catálogo.
 _PERSONA_CON_PATOLOGIA = "una persona con {patologia}"
 _PERSONA_POR_OBJETIVO = {
     GoalCategory.LOSE_WEIGHT: "una persona que necesita bajar de peso",
-    GoalCategory.MAINTAIN_WEIGHT: "una persona que necesita mantener su peso",
     GoalCategory.GAIN_WEIGHT: "una persona con bajo peso que necesita subir de peso",
     GoalCategory.GAIN_MUSCLE: "una persona que quiere aumentar su masa muscular",
     GoalCategory.SPORTS_PERFORMANCE: "una persona que hace deporte",
 }
 _PERSONA_POR_POBLACION = {
-    Population.CHILD: "una niña o un niño",
-    Population.ADOLESCENT: "una persona adolescente",
     Population.OLDER_ADULT: "una persona mayor",
     Population.PREGNANCY: "una mujer embarazada",
     Population.LACTATION: "una mujer que amamanta",
@@ -140,6 +145,16 @@ _RESTRICCION = (
 )
 _TIPOS_DE_RESTRICCION = (ConditionType.allergy, ConditionType.intolerance, ConditionType.rejection)
 
+# Intolerancia, por nombre de catálogo normalizado → alcances (DA-71). Las demás restricciones
+# buscan solo en los generales. Una alergia a la leche no usa esta tabla a propósito: un
+# producto sin lactosa tiene las proteínas de la leche.
+ALCANCES_POR_INTOLERANCIA: dict[str, tuple[str, ...]] = {
+    "leche": ("lactosa",),
+    "leches y yogures": ("lactosa",),
+    "lacteos": ("lactosa",),
+    "lactosa": ("lactosa",),
+}
+
 _COMIDAS = {
     MealType.breakfast: "desayuno",
     MealType.lunch: "almuerzo",
@@ -159,6 +174,14 @@ MAX_RESTRICCIONES = 3
 
 
 @dataclass(frozen=True)
+class Restriccion:
+    """Una alergia, intolerancia o rechazo, con el nombre de catálogo del alimento o grupo."""
+
+    tipo: ConditionType
+    nombre: str
+
+
+@dataclass(frozen=True)
 class DatosDeConsulta:
     """Lo único que la recuperación puede usar del paciente."""
 
@@ -166,8 +189,7 @@ class DatosDeConsulta:
     goal_categories: tuple[GoalCategory, ...] = ()
     population: tuple[Population, ...] = ()
     meal_types: tuple[MealType, ...] = tuple(_ORDEN_COMIDAS)
-    # Nombres de catálogo de los alimentos o grupos de las alergias, intolerancias y rechazos.
-    restricciones: tuple[str, ...] = ()
+    restricciones: tuple[Restriccion, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -182,14 +204,16 @@ class Consulta:
 
 def desde_solicitud_de_plan(request: PlanProposalRequest) -> DatosDeConsulta:
     """Los datos de consulta de una solicitud de plan: las patologías, las categorías de
-    objetivo, la población, los nombres de las restricciones y las comidas. Nada más del
+    objetivo, la población, las restricciones (tipo y nombre) y las comidas. Nada más del
     contexto."""
     return DatosDeConsulta(
         patologias=tuple(c.name for c in request.conditions if c.type is ConditionType.pathology),
         goal_categories=tuple(request.goal_categories),
         population=tuple(request.population),
         meal_types=tuple(request.meal_types),
-        restricciones=tuple(c.name for c in request.conditions if c.type in _TIPOS_DE_RESTRICCION),
+        restricciones=tuple(
+            Restriccion(c.type, c.name) for c in request.conditions if c.type in _TIPOS_DE_RESTRICCION
+        ),
     )
 
 
@@ -209,6 +233,32 @@ def alcances_de_patologia(nombre: str) -> tuple[str, ...] | None:
     if alcances is None:
         return None
     return (*alcances, GENERAL)
+
+
+def alcances_de_objetivo(objetivo: GoalCategory, population: tuple[Population, ...]) -> tuple[str, ...]:
+    """Los alcances de un objetivo, sin los generales; vacío si no tiene guía. Si hay una guía
+    para ese objetivo en la población del paciente, reemplaza a la del objetivo solo."""
+    for poblacion in population:
+        cruzados = ALCANCES_POR_OBJETIVO_Y_POBLACION.get((objetivo, poblacion))
+        if cruzados is not None:
+            return cruzados
+    return ALCANCES_POR_OBJETIVO[objetivo]
+
+
+def alcances_de_restriccion(restricciones: tuple[Restriccion, ...], nombre: str) -> tuple[str, ...]:
+    """Los alcances de la restricción de `nombre`, con los generales. Una alergia a cualquiera
+    de los alimentos de un alcance lo anula para todos: con alergia a los lácteos e
+    intolerancia a la leche, vale la alergia."""
+    clave = normalizar(nombre)
+
+    def de(tipo: ConditionType) -> list[str]:
+        return [normalizar(r.nombre) for r in restricciones if r.tipo is tipo]
+
+    if clave not in de(ConditionType.intolerance):
+        return (GENERAL,)
+    con_alergia = {a for n in de(ConditionType.allergy) for a in ALCANCES_POR_INTOLERANCIA.get(n, ())}
+    propios = tuple(a for a in ALCANCES_POR_INTOLERANCIA.get(clave, ()) if a not in con_alergia)
+    return (*propios, GENERAL)
 
 
 def _comidas(meal_types: tuple[MealType, ...]) -> str:
@@ -249,14 +299,15 @@ def armar(datos: DatosDeConsulta) -> list[Consulta]:
         alcances = alcances_de_patologia(nombre)
         consultas += [Consulta(frase, alcances) for frase in _frases(persona, comidas)]
     for poblacion in (p for p in Population if p in datos.population):
-        alcances = (*ALCANCES_POR_POBLACION[poblacion], GENERAL)
-        persona = _PERSONA_POR_POBLACION[poblacion]
-        consultas += [Consulta(frase, alcances) for frase in _frases(persona, comidas)]
-    for objetivo in (o for o in ALCANCES_POR_OBJETIVO if o in datos.goal_categories):
-        alcances = (*ALCANCES_POR_OBJETIVO[objetivo], GENERAL)
-        persona = _PERSONA_POR_OBJETIVO[objetivo]
-        consultas += [Consulta(frase, alcances) for frase in _frases(persona, comidas)]
-    for nombre in _sin_repetidos(datos.restricciones, MAX_RESTRICCIONES):
-        consultas.append(Consulta(_RESTRICCION.format(nombre=_en_frase(nombre)), (GENERAL,)))
+        if propios := ALCANCES_POR_POBLACION[poblacion]:
+            persona = _PERSONA_POR_POBLACION[poblacion]
+            consultas += [Consulta(frase, (*propios, GENERAL)) for frase in _frases(persona, comidas)]
+    for objetivo in (o for o in GoalCategory if o in datos.goal_categories):
+        if propios := alcances_de_objetivo(objetivo, datos.population):
+            persona = _PERSONA_POR_OBJETIVO[objetivo]
+            consultas += [Consulta(frase, (*propios, GENERAL)) for frase in _frases(persona, comidas)]
+    for nombre in _sin_repetidos(tuple(r.nombre for r in datos.restricciones), MAX_RESTRICCIONES):
+        alcances = alcances_de_restriccion(datos.restricciones, nombre)
+        consultas.append(Consulta(_RESTRICCION.format(nombre=_en_frase(nombre)), alcances))
     consultas += [Consulta(frase.format(comidas=comidas), (GENERAL,), de_base=True) for frase in _BASE]
     return consultas
