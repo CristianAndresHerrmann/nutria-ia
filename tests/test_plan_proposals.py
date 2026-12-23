@@ -93,7 +93,7 @@ def test_la_respuesta_informa_la_version_de_plantilla_y_los_datos_de_la_generaci
 
     generation = post(payload()).json()["generation"]
 
-    assert generation["template_version"] == "plan_proposal_v16"
+    assert generation["template_version"] == "plan_proposal_v17"
     assert generation["provider"] == "fake"
     assert generation["model"] == "fake-deterministic"
     assert generation["duration_ms"] >= 0
@@ -261,7 +261,7 @@ def test_salida_que_no_respeta_el_esquema_da_error_controlado(raw):
     assert error["code"] == "INVALID_PROVIDER_OUTPUT"
     assert error["details"]["errors"]
     assert error["details"]["generation"]["raw_response"] == raw
-    assert error["details"]["generation"]["template_version"] == "plan_proposal_v16"
+    assert error["details"]["generation"]["template_version"] == "plan_proposal_v17"
 
 
 def set_item(proposal, item):
@@ -539,7 +539,7 @@ def test_con_rag_deshabilitado_se_genera_con_la_misma_plantilla_sin_recuperar():
 
     generation = post(payload()).json()["generation"]
 
-    assert generation["template_version"] == "plan_proposal_v16"
+    assert generation["template_version"] == "plan_proposal_v17"
     assert generation["retrieval"]["status"] == "disabled"
     assert almacen.busquedas == []
     assert "No hay fragmentos para esta propuesta." in provider.prompts[-1]

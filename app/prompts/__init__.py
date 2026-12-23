@@ -20,7 +20,7 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 # La versión por defecto. AI_PLAN_TEMPLATE elige otra publicada, para comparar
 # plantillas sin desplegar código (T41); la traza registra la que se usó.
-PLAN_PROPOSAL_TEMPLATE_VERSION = "plan_proposal_v16"
+PLAN_PROPOSAL_TEMPLATE_VERSION = "plan_proposal_v17"
 
 # La de la generación de recetas (T69). Sin variable de entorno: hay una sola publicada.
 RECIPE_PROPOSAL_TEMPLATE_VERSION = "recipe_proposal_v1"
