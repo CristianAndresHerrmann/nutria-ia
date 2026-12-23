@@ -48,8 +48,10 @@ TEMPLATE_HASHES = {
     "plan_proposal_v14": "fdc0d4f0e46f50b491340605788881e2e62f7a9c698ca2cc94e7278777689248",
     # La v13 con al menos una recomendación de alimentación citada si hay un fragmento pertinente (T83). No es la vigente.
     "plan_proposal_v15": "f61726196b5674921adabf37cc3c083b5af311461ea91d5e54a6b6d97882aae7",
-    # La v15 con textos que no dicen de dónde sale la información (T83). La vigente.
+    # La v15 con textos que no dicen de dónde sale la información (T83). No es la vigente.
     "plan_proposal_v16": "ac3263b48d2972c586adb8895b86b03c3dd1f025b4f178d09f47dbff3b573415",
+    # La v16 con al menos 3 opciones por comida (T84, DA-72). La vigente.
+    "plan_proposal_v17": "6bd43bc00c721b36d8b068a20b1b0ffebaabe5e0899758960dade8cbe535633e",
     # La primera de la generación de recetas (T69, DA-70).
     "recipe_proposal_v1": "c15bf8d92d6ce48e599dcc12ea236ff4bc74e79d056b115228d63d2ede61a90d",
 }
@@ -86,7 +88,7 @@ def test_la_vigente_pide_orientar_la_propuesta_al_objetivo_y_lleva_el_objetivo_e
 
     prompt = render_plan_prompt(request)
 
-    assert PLAN_PROPOSAL_TEMPLATE_VERSION == "plan_proposal_v16"
+    assert PLAN_PROPOSAL_TEMPLATE_VERSION == "plan_proposal_v17"
     assert 'Si figura "goal"' in prompt
     assert '"goal": "Ordenar las comidas de la semana"' in prompt
 
@@ -286,6 +288,21 @@ def test_la_v16_pide_textos_que_no_dicen_de_donde_sale_la_informacion():
     assert "es el objetivo que la persona nutricionista registró" not in v16
     # Lo que sumó la v15 sigue.
     assert "incluye al menos una recomendación de alimentación" in v16
+
+
+def test_la_v17_pide_al_menos_3_opciones_por_comida_sin_repetirlas():
+    request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+    v17 = render_plan_prompt(request, "plan_proposal_v17", [SECTIONED])
+    v16 = render_plan_prompt(request, "plan_proposal_v16", [SECTIONED])
+
+    assert uses_fragments("plan_proposal_v17")
+    assert "con al menos 3 opciones intercambiables para cada una" in v17
+    assert "Dos opciones tampoco pueden tener los mismos ítems." in v17
+    assert "al menos 3 opciones" not in v16
+    # Es el único cambio frente a la v16: las demás reglas quedan iguales.
+    changed = [line for line in v17.splitlines() if line not in v16.splitlines()]
+    assert [line[:3] for line in changed] == ["Con", "14."]
 
 
 def test_solo_la_v10_lleva_bibliografia_y_la_v9_queda_igual():
