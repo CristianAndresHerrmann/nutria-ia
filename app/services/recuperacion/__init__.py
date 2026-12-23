@@ -3,7 +3,11 @@
 from app.config import Settings, get_settings
 from app.rag.embeddings import E5Embeddings
 from app.services.recuperacion.almacen import AlmacenPG
-from app.services.recuperacion.consultas import DatosDeConsulta, desde_solicitud_de_plan
+from app.services.recuperacion.consultas import (
+    DatosDeConsulta,
+    Restriccion,
+    desde_solicitud_de_plan,
+)
 from app.services.recuperacion.recuperador import EstadoRag, Parametros, Recuperador
 
 __all__ = [
@@ -11,6 +15,7 @@ __all__ = [
     "EstadoRag",
     "Parametros",
     "Recuperador",
+    "Restriccion",
     "construir",
     "desde_solicitud_de_plan",
     "get_recuperador",

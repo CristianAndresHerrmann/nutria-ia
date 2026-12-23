@@ -6,6 +6,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Added
 
+- **Corpus v4: guías de deporte, bajo peso en personas mayores y lactosa** (T86; DA-71).
+  - **Corpus v4** (`corpus/corpus-v4.yaml`, vigente): el v3 más la mini guía para deportistas y la ficha para futbolistas del GCBA, las recomendaciones de bajo peso del MSP de Uruguay y la página de intolerancia a la lactosa del NIDDK. 21 documentos y 1.773 fragmentos. Solo pautas alimentarias, sin cantidades ni suplementos. **Requiere** `npm run corpus:extraer`, `corpus:procesar` y `rag:ingesta`.
+  - **`consulta_v5`:** aumentar masa muscular y rendimiento deportivo buscan en `deporte`; subir de peso, en `bajo_peso_mayores` si el paciente es una persona mayor; y una **intolerancia** a la leche, los lácteos o la lactosa, en `lactosa`. Una alergia a cualquiera de ellos anula ese alcance: un producto sin lactosa tiene las proteínas de la leche. `DatosDeConsulta.restricciones` lleva el tipo además del nombre. El contrato no cambia.
+  - **Sin consultas para lo que no tiene guía:** la niñez, la adolescencia, mantener el peso y subir de peso sin ser una persona mayor ya no suman consultas; los cubren las de base. Antes les quitaban lugares a las guías propias: un adolescente que hace deporte recibía un solo fragmento de la guía de deporte, y ahora recibe 4.
+  - **Recuperador:** el umbral de similitud pasa de 0,88 a 0,87. Con 0,88 no llegaba nada de masa muscular ni de bajo peso en mayores. El recall sigue en 13 de 13 y las pautas GEN, en 31 de 33.
+  - **`no_contiene`** en el manifiesto: lo que ninguna página procesada del documento puede tener. Si algo aparece, `corpus:procesar` falla y no escribe.
+  - **Calibración:** cuenta los fragmentos de las guías nuevas y guarda en memoria las consultas y las búsquedas repetidas. El barrido pasa de casi 8 minutos a unos 30 segundos, con los mismos resultados.
+  - Pruebas en `test_recuperacion.py` (alcances, cruce de objetivo y población, objetivos y poblaciones sin guía, intolerancia frente a alergia y rechazo) y `test_corpus.py` (v4 = v3 más cuatro fuentes, `no_contiene`).
 - **Generación de recetas** (T69; DA-70; RF-39, RNF-07). `POST /recipe-proposals` propone una receta para una comida, con ingredientes que son códigos de los alimentos enviados. Versión del servicio 0.3.0.
   - Entrada: comida, condiciones (tipo y nombre), cocina, comidas fuera de casa, categorías del objetivo, métodos de cocción permitidos, nombres de las recetas del borrador y alimentos. Un campo fuera del contrato da `422`.
   - Salida: nombre, preparación, método, tiempo, tipos de comida e ingredientes con cantidades en medidas caseras. Un código que no se envió, un ingrediente o un tipo de comida repetido, o un método no permitido dan `502 INVALID_PROVIDER_OUTPUT`. Los demás errores son los de `POST /plan-proposals`.

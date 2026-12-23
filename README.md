@@ -176,8 +176,8 @@ se corre una vez por versión del corpus, o después de cambiar el fragmentado, 
 división en oraciones o el modelo de embeddings.
 
 ```bash
-npm run rag:ingesta                              # versión vigente (VERSION_VIGENTE): corpus-v3
-npm run rag:ingesta -- --version corpus-v2       # otra versión
+npm run rag:ingesta                              # versión vigente (VERSION_VIGENTE): corpus-v4
+npm run rag:ingesta -- --version corpus-v3       # otra versión
 ```
 
 - Antes de tocar la base verifica el SHA-256 de cada archivo contra
@@ -206,12 +206,13 @@ revisión obliga a volver a correr la ingesta.
 El corpus se extrae con Docling fuera de la imagen del servicio, en la etapa `corpus`
 del Dockerfile (servicio `ia-corpus` del compose de `nutria-backend`), una vez por
 versión del corpus. Qué documentos y páginas entran está en `docs/corpus-rag.md` del
-repo raíz. `corpus/corpus-v3.yaml` es su copia para la herramienta: si cambia uno,
+repo raíz. `corpus/corpus-v4.yaml` es su copia para la herramienta: si cambia uno,
 cambia el otro.
 
-La versión vigente es la v3 (DA-65), con 17 documentos: los 13 de la v2 sin cambios, más
-dos de embarazo, uno de lactancia y uno de personas mayores. Los cuatro nuevos tienen capa
-de texto, sin páginas con OCR. `corpus/corpus-v2.yaml` es la versión anterior.
+La versión vigente es la v4 (DA-71), con 21 documentos: los 17 de la v3 sin cambios, más
+dos de deporte, uno de bajo peso en personas mayores y uno de intolerancia a la lactosa.
+Los cuatro nuevos tienen capa de texto, sin páginas con OCR. `corpus/corpus-v3.yaml` y
+`corpus/corpus-v2.yaml` son las versiones anteriores.
 
 Se corre desde la carpeta raíz `nutria/`, en dos pasos:
 
@@ -235,19 +236,21 @@ Docling convierte cada página por separado. En una conversión de varias págin
 el párrafo que sigue en la página siguiente y lo atribuye a la primera, y la cita
 tiene que dar la página donde está el texto.
 
-`corpus:procesar` valida tres cosas:
+`corpus:procesar` valida cuatro cosas:
 
 - están todas las páginas del manifiesto;
 - ninguna página con OCR o de `paginas_figura` queda sin su corrección (DA-55,
   punto 9);
 - cada página citada por las pautas, las reglas, el catálogo y las decisiones
-  (`verificaciones`) contiene su fragmento.
+  (`verificaciones`) contiene su fragmento;
+- ninguna página contiene algo de `no_contiene` (cantidades o suplementos que tenían que
+  quedar afuera).
 
 ### Qué queda en `datos-rag/<versión>/`
 
 `datos-rag/` está fuera de git, y se respalda aparte. Cada versión tiene su carpeta; la
-vigente es `datos-rag/corpus-v3/`. Esa no tiene `revision/`: el crudo y las correcciones
-de los documentos de la v2 se copiaron, y las imágenes de esas páginas están en
+vigente es `datos-rag/corpus-v4/`. Esa no tiene `revision/` de la v2: el crudo y las
+correcciones de los documentos anteriores se copiaron, y las imágenes de esas páginas están en
 `datos-rag/corpus-v2/revision/`.
 
 | Carpeta | Contenido | ¿Va a la VM? |
@@ -303,11 +306,11 @@ aplican en modo multilínea a cada página, también a las corregidas.
 
 ### Una versión nueva del corpus
 
-Por ejemplo, de la v3 a la v4:
+Por ejemplo, de la v4 a la v5:
 
-1. Copiar `corpus/corpus-v3.yaml` a `corpus/corpus-v4.yaml`, con su `version`, y
+1. Copiar `corpus/corpus-v4.yaml` a `corpus/corpus-v5.yaml`, con su `version`, y
    cambiar `VERSION_VIGENTE` en `corpus/manifiesto.py`.
-2. Copiar a `datos-rag/corpus-v4/` el `crudo/` y las `correcciones/` de la versión
+2. Copiar a `datos-rag/corpus-v5/` el `crudo/` y las `correcciones/` de la versión
    anterior que sigan valiendo, si el PDF no cambió. Así no se repite la extracción de
    esos documentos.
 3. Correr `corpus:extraer`, que saltea los documentos sin cambios.

@@ -257,6 +257,18 @@ def test_una_pagina_citada_sin_su_fragmento_es_un_error(tmp_path):
     assert any("p. 3: no contiene 'medio plato de verduras'" in e for e in errores)
 
 
+def test_algo_de_no_contiene_en_el_texto_procesado_es_un_error(tmp_path):
+    """Una cantidad sacada con `bloques_excluidos` pasa; si el patrón deja de coincidir, no."""
+    filas = crudo((1, "texto", "Sumar aceite.\n\nHasta 2,0 G/KG por día."), (2, "texto", "Dos"), (3, "texto", "Tres"))
+    con_exclusion = documento(paginas_ocr=[], bloques_excluidos=["^Hasta .*?día\\.$"], no_contiene=["g/kg"])
+    sin_exclusion = documento(paginas_ocr=[], no_contiene=["g/kg"])
+
+    paginas, errores = procesar.procesar_documento(con_exclusion, filas, tmp_path)
+    assert (errores, paginas[0].texto) == ([], "Sumar aceite.")
+    _, errores = procesar.procesar_documento(sin_exclusion, filas, tmp_path)
+    assert errores == ["[99-PRU] p. 1: contiene 'G/KG', que tenía que quedar afuera"]
+
+
 def test_reporte_de_lineas_repetidas():
     doc = documento(paginas=[[1, 10]], paginas_ocr=[])
     paginas = [
@@ -373,7 +385,7 @@ def test_procesar_no_escribe_nada_si_falta_una_correccion(tmp_path, capsys):
     assert "página con OCR sin corrección" in capsys.readouterr().out
 
 
-# --- Manifiestos versionados del corpus v2 y v3 -----------------------------------
+# --- Manifiestos versionados del corpus v2, v3 y v4 -------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -383,12 +395,28 @@ def corpus_v2():
 
 @pytest.fixture(scope="module")
 def corpus_v3():
+    return mf.cargar(mf.DIRECTORIO_MANIFIESTOS / "corpus-v3.yaml")
+
+
+@pytest.fixture(scope="module")
+def corpus_v4():
     return mf.cargar()
 
 
-def test_el_vigente_es_el_v3_con_las_guias_de_poblaciones(corpus_v2, corpus_v3):
+def test_el_vigente_es_el_v4_con_deporte_bajo_peso_en_mayores_y_lactosa(corpus_v3, corpus_v4):
+    """T86 (DA-71): el v3 sin cambios más cuatro fuentes, sin cantidades ni suplementos."""
+    assert mf.VERSION_VIGENTE == corpus_v4.version == "corpus-v4"
+    assert corpus_v4.documentos[: len(corpus_v3.documentos)] == corpus_v3.documentos
+    nuevos = corpus_v4.documentos[len(corpus_v3.documentos):]
+    assert {d.nombre: d.alcance for d in nuevos} == {
+        "32-DEP": "deporte", "33-FUT": "deporte", "35-BPM": "bajo_peso_mayores", "36-LACT": "lactosa",
+    }
+    assert all(d.no_contiene and d.verificaciones for d in nuevos)
+
+
+def test_el_v3_suma_las_guias_de_poblaciones(corpus_v2, corpus_v3):
     """T79 (DA-65): el v2 sin cambios más embarazo, lactancia y personas mayores."""
-    assert mf.VERSION_VIGENTE == corpus_v3.version == "corpus-v3"
+    assert corpus_v3.version == "corpus-v3"
     assert corpus_v3.documentos[: len(corpus_v2.documentos)] == corpus_v2.documentos
     nuevos = {d.nombre: d.alcance for d in corpus_v3.documentos[len(corpus_v2.documentos):]}
     assert nuevos == {"17-EMB": "embarazo", "18-EMBUY": "embarazo", "18L-LAC": "lactancia", "19-PM": "personas_mayores"}
@@ -396,14 +424,19 @@ def test_el_vigente_es_el_v3_con_las_guias_de_poblaciones(corpus_v2, corpus_v3):
     assert not any(d.paginas_ocr for d in corpus_v3.documentos if d.nombre in nuevos)
 
 
-def test_las_poblaciones_de_la_consulta_tienen_su_alcance_en_el_corpus(corpus_v3):
+def test_los_alcances_de_la_consulta_estan_en_el_corpus(corpus_v4):
     from app.services.recuperacion.consultas import (
+        ALCANCES_POR_INTOLERANCIA,
         ALCANCES_POR_OBJETIVO,
+        ALCANCES_POR_OBJETIVO_Y_POBLACION,
         ALCANCES_POR_POBLACION,
     )
 
-    alcances = {d.alcance for d in corpus_v3.documentos}
-    pedidos = {a for tabla in (ALCANCES_POR_POBLACION, ALCANCES_POR_OBJETIVO) for t in tabla.values() for a in t}
+    tablas = (
+        ALCANCES_POR_POBLACION, ALCANCES_POR_OBJETIVO, ALCANCES_POR_OBJETIVO_Y_POBLACION, ALCANCES_POR_INTOLERANCIA,
+    )
+    alcances = {d.alcance for d in corpus_v4.documentos}
+    pedidos = {a for tabla in tablas for t in tabla.values() for a in t}
     assert pedidos <= alcances
 
 
@@ -424,7 +457,7 @@ def test_las_paginas_ocr_de_los_demas_documentos(corpus_v2):
     assert ocr == {"GAPA": [28, 29, 30], "DM2": [244], "HTA": [7], "OBE": [29, 30, 31, 33]}
 
 
-@pytest.mark.parametrize("version", ["corpus-v2", "corpus-v3"])
+@pytest.mark.parametrize("version", ["corpus-v2", "corpus-v3", "corpus-v4"])
 def test_manifiesto_coherente(version):
     corpus = mf.cargar(mf.DIRECTORIO_MANIFIESTOS / f"{version}.yaml")
     nombres = [d.nombre for d in corpus.documentos]
@@ -434,7 +467,7 @@ def test_manifiesto_coherente(version):
         assert set(d.paginas_ocr) <= set(d.paginas), d.nombre
         assert set(d.paginas_texto_breve) <= set(d.paginas) - set(d.paginas_ocr), d.nombre
         assert set(d.paginas_figura) <= set(d.paginas) - set(d.paginas_ocr), d.nombre
-        for patron in d.limpieza:
+        for patron in (*d.limpieza, *d.bloques_excluidos, *d.no_contiene):
             re.compile(patron)
         for v in d.verificaciones:
             assert v.pagina in d.paginas, (d.nombre, v.pagina)
