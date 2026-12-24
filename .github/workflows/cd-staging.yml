@@ -80,3 +80,18 @@ jobs:
             echo "::error::nutria-ia corre con el proveedor '$provider'. Revisar AI_PROVIDER en nutria-ia/.env de la VM y volver a desplegar"
             exit 1
           fi
+
+      # El servicio de IA responde aunque el RAG no esté: la generación sigue sin
+      # bibliografía (DA-55, punto 5). Por eso su estado se controla aparte. Con 0
+      # fragmentos falta la ingesta del corpus (README de nutria-backend, "Staging").
+      - name: RAG disponible
+        env:
+          DOMAIN: ${{ vars.STAGING_DOMAIN }}
+        run: |
+          body=$(curl -fsS --max-time 10 "https://api.$DOMAIN/health/ia")
+          rag=$(jq -c '.ia.rag // "sin informar"' <<<"$body")
+          echo "RAG: $rag"
+          if ! jq -e '.ia.rag | .enabled == true and .database == "ok" and .model == "ok" and (.fragments // 0) > 0' <<<"$body" > /dev/null; then
+            echo "::error::El RAG no está disponible: $rag. Revisar la base nutria_rag, la ingesta del corpus y RAG_ENABLED en la VM, y volver a desplegar"
+            exit 1
+          fi
