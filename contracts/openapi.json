@@ -178,6 +178,45 @@
         "title": "CatalogFoodGroup",
         "type": "object"
       },
+      "Citation": {
+        "additionalProperties": false,
+        "description": "Cita de una afirmación clínica (DA-55, opción B): el fragmento enviado que la\nrespalda y los números de sus oraciones. La IA no copia texto: el texto citado lo\narma el backend con `generation.retrieval.fragments[].sentences`.",
+        "properties": {
+          "field": {
+            "description": "El único texto, de los dos que pueden tener afirmaciones clínicas, que la cita respalda.",
+            "enum": [
+              "situational_diagnosis",
+              "contextual_recommendations"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "fragment_code": {
+            "description": "Uno de los códigos enviados en el prompt (`F1`…`Fn`).",
+            "pattern": "^F\\d+$",
+            "title": "Fragment Code",
+            "type": "string"
+          },
+          "sentences": {
+            "description": "Números de las oraciones del fragmento, sin repetir (la 1 es la primera).",
+            "items": {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Sentences",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "fragment_code",
+          "sentences"
+        ],
+        "title": "Citation",
+        "type": "object"
+      },
       "Condition": {
         "additionalProperties": false,
         "description": "Condición del paciente, solo con el nombre de la patología, alimento o grupo.\n\nLas observaciones no viajan: son texto libre y pueden traer datos personales.",
@@ -646,6 +685,10 @@
             "description": "Parte de output_tokens que el modelo usó para razonar. Null si el proveedor no la informa.",
             "title": "Reasoning Tokens"
           },
+          "retrieval": {
+            "$ref": "#/components/schemas/RetrievalInfo",
+            "description": "La recuperación del RAG: los fragmentos enviados en el prompt, o por qué no hubo (DA-55)."
+          },
           "template_version": {
             "title": "Template Version",
             "type": "string"
@@ -655,15 +698,21 @@
           "provider",
           "model",
           "template_version",
-          "duration_ms"
+          "duration_ms",
+          "retrieval"
         ],
         "title": "GenerationInfo",
         "type": "object"
       },
       "GoalCategory": {
-        "description": "Categoría del objetivo del paciente (T61): solo los objetivos con pautas\nde adecuación documentadas, más \"otro\".",
+        "description": "Categoría del objetivo del paciente (T61, T79): el paciente puede tener varias.\nBajar, mantener y subir de peso son excluyentes entre sí (lo valida el backend).",
         "enum": [
           "lose_weight",
+          "maintain_weight",
+          "gain_weight",
+          "gain_muscle",
+          "sports_performance",
+          "improve_habits",
           "other"
         ],
         "title": "GoalCategory",
@@ -774,6 +823,10 @@
             "title": "Provider",
             "type": "string"
           },
+          "rag": {
+            "$ref": "#/components/schemas/RagHealth",
+            "description": "Estado del RAG. El servicio responde aunque el RAG no esté disponible: la generación sigue sin bibliografía."
+          },
           "service": {
             "examples": [
               "nutria-ia"
@@ -799,7 +852,8 @@
           "service",
           "provider",
           "model",
-          "timestamp"
+          "timestamp",
+          "rag"
         ],
         "title": "HealthResponse",
         "type": "object"
@@ -850,8 +904,16 @@
       },
       "PlanProposal": {
         "additionalProperties": false,
-        "description": "Propuesta del modelo (RF-34). Las recomendaciones clínicas no están: salen del\ncatálogo que elige el profesional (DA-16), no las redacta la IA (DA-28).",
+        "description": "Propuesta del modelo (RF-34). Las recomendaciones clínicas no están: salen del\ncatálogo que elige el profesional (DA-16), no las redacta la IA (DA-28). Solo el\ndiagnóstico situacional y las recomendaciones contextuales pueden tener afirmaciones\nclínicas, y solo con un fragmento citado (DA-55).",
         "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "maxItems": 20,
+            "title": "Citations",
+            "type": "array"
+          },
           "contextual_recommendations": {
             "maxLength": 4000,
             "minLength": 1,
@@ -1073,7 +1135,9 @@
               ]
             },
             "goal": "Ordenar las comidas de la semana",
-            "goal_category": "other",
+            "goal_categories": [
+              "improve_habits"
+            ],
             "habits": {
               "alcohol": "Ocasional",
               "meal_schedule": "Desayuno 7, almuerzo 13, merienda 17, cena 21",
@@ -1091,6 +1155,7 @@
               "meals_outside_home": "Almuerza en el trabajo",
               "outside_equipment": "Heladera y microondas"
             },
+            "population": [],
             "work": {
               "occupation": "Empleo administrativo",
               "work_context": "Horario fijo de 8 a 16"
@@ -1136,15 +1201,13 @@
             ],
             "title": "Goal"
           },
-          "goal_category": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalCategory"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "goal_categories": {
+            "items": {
+              "$ref": "#/components/schemas/GoalCategory"
+            },
+            "maxItems": 7,
+            "title": "Goal Categories",
+            "type": "array"
           },
           "habits": {
             "$ref": "#/components/schemas/Habits"
@@ -1160,6 +1223,14 @@
           },
           "outside_home": {
             "$ref": "#/components/schemas/OutsideHomeContext"
+          },
+          "population": {
+            "items": {
+              "$ref": "#/components/schemas/Population"
+            },
+            "maxItems": 2,
+            "title": "Population",
+            "type": "array"
           },
           "work": {
             "$ref": "#/components/schemas/WorkContext"
@@ -1186,6 +1257,43 @@
           "generation"
         ],
         "title": "PlanProposalResponse",
+        "type": "object"
+      },
+      "Population": {
+        "description": "Población del paciente a la fecha de la generación (T79): la franja de edad\n(niñez, adolescencia, persona mayor) y el estado fisiológico vigente. El backend\nla calcula y nunca envía la fecha de nacimiento ni las fechas del estado.",
+        "enum": [
+          "child",
+          "adolescent",
+          "older_adult",
+          "pregnancy",
+          "lactation"
+        ],
+        "title": "Population",
+        "type": "string"
+      },
+      "ProposedIngredient": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 16,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Code",
+            "type": "string"
+          },
+          "quantity_description": {
+            "description": "Medida casera, por ejemplo \"1 taza\".",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Quantity Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "quantity_description"
+        ],
+        "title": "ProposedIngredient",
         "type": "object"
       },
       "ProposedMeal": {
@@ -1278,6 +1386,237 @@
         "title": "ProposedOption",
         "type": "object"
       },
+      "ProviderCallInfo": {
+        "description": "Datos de la llamada al proveedor que el backend registra en ai_generation\n(RF-41, RNF-11).",
+        "properties": {
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Incluye los tokens de razonamiento.",
+            "title": "Output Tokens"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "raw_response": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Respuesta cruda del proveedor. Null solo si no respondió (timeout o falla).",
+            "title": "Raw Response"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parte de output_tokens que el modelo usó para razonar. Null si el proveedor no la informa.",
+            "title": "Reasoning Tokens"
+          },
+          "template_version": {
+            "title": "Template Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "template_version",
+          "duration_ms"
+        ],
+        "title": "ProviderCallInfo",
+        "type": "object"
+      },
+      "RagHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "corpus_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Versión del corpus ingerido. Null si la base no responde.",
+            "title": "Corpus Version"
+          },
+          "database": {
+            "description": "Si la base del corpus (`nutria_rag`) responde.",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Database",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "`RAG_ENABLED`. En false, la generación no recupera (solo para medir).",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "fragments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fragmentos de esa versión. 0: falta la ingesta. Null si la base no responde.",
+            "title": "Fragments"
+          },
+          "model": {
+            "description": "Si el modelo de embeddings cargó.",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "database",
+          "model",
+          "corpus_version",
+          "fragments"
+        ],
+        "title": "RagHealth",
+        "type": "object"
+      },
+      "RecipeCatalogFood": {
+        "additionalProperties": false,
+        "description": "Alimento permitido para el paciente. Sin grupos: un ingrediente es siempre un\nalimento.",
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/FoodCategoryType"
+            },
+            "maxItems": 7,
+            "title": "Categories",
+            "type": "array"
+          },
+          "code": {
+            "maxLength": 16,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "RecipeCatalogFood",
+        "type": "object"
+      },
+      "RecipeGenerationErrorBody": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/GenerationErrorCode"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RecipeGenerationErrorDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "details"
+        ],
+        "title": "RecipeGenerationErrorBody",
+        "type": "object"
+      },
+      "RecipeGenerationErrorDetails": {
+        "properties": {
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContractViolation"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en INVALID_PROVIDER_OUTPUT: qué parte de la respuesta no respeta el contrato.",
+            "title": "Errors"
+          },
+          "generation": {
+            "$ref": "#/components/schemas/ProviderCallInfo"
+          }
+        },
+        "required": [
+          "generation"
+        ],
+        "title": "RecipeGenerationErrorDetails",
+        "type": "object"
+      },
+      "RecipeGenerationErrorResponse": {
+        "description": "Los mismos códigos y formato que los errores de la generación del plan, sin\n`generation.retrieval`.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/RecipeGenerationErrorBody"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "RecipeGenerationErrorResponse",
+        "type": "object"
+      },
       "RecipeItem": {
         "additionalProperties": false,
         "properties": {
@@ -1299,6 +1638,389 @@
           "code"
         ],
         "title": "RecipeItem",
+        "type": "object"
+      },
+      "RecipeProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "cooking_method": {
+            "$ref": "#/components/schemas/CookingMethod"
+          },
+          "ingredients": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedIngredient"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Ingredients",
+            "type": "array"
+          },
+          "meal_types": {
+            "items": {
+              "$ref": "#/components/schemas/MealType"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Meal Types",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "preparation": {
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Preparation",
+            "type": "string"
+          },
+          "time_minutes": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1440.0,
+            "title": "Time Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "preparation",
+          "cooking_method",
+          "time_minutes",
+          "meal_types",
+          "ingredients"
+        ],
+        "title": "RecipeProposal",
+        "type": "object"
+      },
+      "RecipeProposalRequest": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "conditions": [
+              {
+                "name": "Celiaquía",
+                "type": "pathology"
+              },
+              {
+                "name": "Pescado",
+                "type": "preference"
+              }
+            ],
+            "cooking": {
+              "cooking_time": "30 minutos por día",
+              "cooks": true,
+              "has_microwave": true,
+              "has_oven": true,
+              "has_stovetop": false,
+              "likes_cooking": false,
+              "minutes_per_day": 30
+            },
+            "cooking_methods": [
+              "oven",
+              "microwave",
+              "no_cooking"
+            ],
+            "foods": [
+              {
+                "categories": [
+                  "vegetable",
+                  "fiber"
+                ],
+                "code": "A1",
+                "name": "Zanahoria"
+              },
+              {
+                "categories": [
+                  "vegetable"
+                ],
+                "code": "A2",
+                "name": "Zapallito"
+              },
+              {
+                "categories": [
+                  "protein"
+                ],
+                "code": "A3",
+                "name": "Merluza"
+              },
+              {
+                "categories": [
+                  "carbohydrate"
+                ],
+                "code": "A4",
+                "name": "Arroz"
+              },
+              {
+                "categories": [
+                  "healthy_fat"
+                ],
+                "code": "A5",
+                "name": "Aceite de oliva"
+              }
+            ],
+            "goal_categories": [
+              "improve_habits"
+            ],
+            "meal_type": "lunch",
+            "outside_home": {
+              "meals_outside_home": "Almuerza en el trabajo",
+              "outside_equipment": "Heladera y microondas"
+            },
+            "plan_recipes": [
+              "Tarta de verduras sin TACC"
+            ]
+          }
+        ],
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "maxItems": 100,
+            "title": "Conditions",
+            "type": "array"
+          },
+          "cooking": {
+            "$ref": "#/components/schemas/CookingContext"
+          },
+          "cooking_methods": {
+            "description": "Los métodos que el paciente puede usar, según si cocina y su equipamiento. Los decide el backend.",
+            "items": {
+              "$ref": "#/components/schemas/CookingMethod"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Cooking Methods",
+            "type": "array"
+          },
+          "foods": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeCatalogFood"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "title": "Foods",
+            "type": "array"
+          },
+          "goal_categories": {
+            "items": {
+              "$ref": "#/components/schemas/GoalCategory"
+            },
+            "maxItems": 7,
+            "title": "Goal Categories",
+            "type": "array"
+          },
+          "meal_type": {
+            "$ref": "#/components/schemas/MealType"
+          },
+          "outside_home": {
+            "$ref": "#/components/schemas/OutsideHomeContext"
+          },
+          "plan_recipes": {
+            "description": "Nombres de las recetas que el borrador ya tiene, para no proponer una repetida.",
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Plan Recipes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meal_type",
+          "cooking_methods",
+          "foods"
+        ],
+        "title": "RecipeProposalRequest",
+        "type": "object"
+      },
+      "RecipeProposalResponse": {
+        "properties": {
+          "generation": {
+            "$ref": "#/components/schemas/ProviderCallInfo"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/RecipeProposal"
+          }
+        },
+        "required": [
+          "proposal",
+          "generation"
+        ],
+        "title": "RecipeProposalResponse",
+        "type": "object"
+      },
+      "RetrievalInfo": {
+        "properties": {
+          "corpus_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null si no se llegó a leer la base.",
+            "title": "Corpus Version"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "embedding_model": {
+            "description": "Modelo de embeddings y revisión.",
+            "title": "Embedding Model",
+            "type": "string"
+          },
+          "fragments": {
+            "items": {
+              "$ref": "#/components/schemas/RetrievedFragment"
+            },
+            "maxItems": 10,
+            "title": "Fragments",
+            "type": "array"
+          },
+          "queries": {
+            "description": "Los textos de consulta. Salen de nombres del catálogo de patologías, de la categoría de objetivo y de los tipos de comida: nunca de texto libre del paciente (RNF-07).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Queries",
+            "type": "array"
+          },
+          "query_version": {
+            "description": "Versión de las frases de consulta.",
+            "title": "Query Version",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetrievalReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo con `unavailable`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/RetrievalStatus",
+            "description": "`ok` (hay fragmentos), `empty` (nada que consultar o nada sobre el umbral), `disabled` (`RAG_ENABLED=false` o una plantilla sin bibliografía) o `unavailable` (falla)."
+          }
+        },
+        "required": [
+          "status",
+          "embedding_model",
+          "query_version",
+          "duration_ms"
+        ],
+        "title": "RetrievalInfo",
+        "type": "object"
+      },
+      "RetrievalReason": {
+        "enum": [
+          "database",
+          "timeout",
+          "model"
+        ],
+        "title": "RetrievalReason",
+        "type": "string"
+      },
+      "RetrievalStatus": {
+        "enum": [
+          "ok",
+          "empty",
+          "disabled",
+          "unavailable"
+        ],
+        "title": "RetrievalStatus",
+        "type": "string"
+      },
+      "RetrievedFragment": {
+        "description": "Un fragmento enviado a la IA, con lo que hace falta para mostrar su cita.",
+        "properties": {
+          "code": {
+            "description": "Código con el que el prompt lo presenta (`F1`…`Fn`).",
+            "pattern": "^F\\d+$",
+            "title": "Code",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "fragment_id": {
+            "description": "`fragmento.id` en `nutria_rag`.",
+            "title": "Fragment Id",
+            "type": "string"
+          },
+          "organization": {
+            "title": "Organization",
+            "type": "string"
+          },
+          "page": {
+            "description": "Página física del PDF (`pagina_pdf`), la que se cita.",
+            "title": "Page",
+            "type": "integer"
+          },
+          "score": {
+            "description": "Similitud coseno con la consulta que lo trajo (1 es idéntico).",
+            "title": "Score",
+            "type": "number"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Título de la sección de la guía de la que sale (`fragmento.seccion`). Desde la `plan_proposal_v12` va en el prompt, para que la IA vea a quién se dirige el fragmento.",
+            "title": "Section"
+          },
+          "sentences": {
+            "description": "Las oraciones numeradas, en orden: la oración N es el elemento N-1.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Sentences",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "fragment_id",
+          "document_id",
+          "title",
+          "organization",
+          "year",
+          "page",
+          "url",
+          "score",
+          "sentences"
+        ],
+        "title": "RetrievedFragment",
         "type": "object"
       },
       "ValidationError": {
@@ -1380,13 +2102,13 @@
   "info": {
     "description": "Servicio de generación asistida de NutrIA. Recibe un contexto anonimizado y devuelve una propuesta estructurada. No accede a la base ni aplica reglas clínicas.",
     "title": "nutria-ia",
-    "version": "0.1.0"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
     "/health": {
       "get": {
-        "description": "Informa el proveedor y el modelo configurados, sin llamar al proveedor: el smoke test del CD falla si en staging corre el simulado (`fake`).",
+        "description": "Informa el proveedor y el modelo configurados, sin llamar al proveedor: el smoke test del CD falla si en staging corre el simulado (`fake`). Informa también el estado del RAG: la base del corpus, el modelo de embeddings y la cantidad de fragmentos de la versión vigente.",
         "operationId": "get_health_health_get",
         "responses": {
           "200": {
@@ -1405,7 +2127,7 @@
     },
     "/plan-proposals": {
       "post": {
-        "description": "Recibe el contexto anonimizado del paciente y devuelve una propuesta por tipo de comida, con opciones e ítems que referencian el catálogo enviado. La propuesta no está validada clínicamente: la valida el motor de reglas del backend y la revisa el profesional.",
+        "description": "Recibe el contexto anonimizado del paciente y devuelve una propuesta por tipo de comida, con opciones e ítems que referencian el catálogo enviado. Recupera fragmentos de las guías del corpus con las patologías, la categoría de objetivo y las comidas (nunca con texto libre), y las afirmaciones clínicas del diagnóstico situacional y de las recomendaciones contextuales citan esos fragmentos (`proposal.citations`, `generation.retrieval`). Si la recuperación falla, la propuesta sale sin citas. La propuesta no está validada clínicamente: la valida el motor de reglas del backend y la revisa el profesional.",
         "operationId": "create_plan_proposal_plan_proposals_post",
         "requestBody": {
           "content": {
@@ -1446,7 +2168,7 @@
                 }
               }
             },
-            "description": "PROVIDER_ERROR (falla del proveedor) o INVALID_PROVIDER_OUTPUT (la respuesta no respeta el contrato). Recuperable: se puede reintentar."
+            "description": "PROVIDER_ERROR (falla del proveedor) o INVALID_PROVIDER_OUTPUT (la respuesta no respeta el contrato, incluida una cita a un fragmento no enviado o a una oración que no existe). Recuperable: se puede reintentar."
           },
           "504": {
             "content": {
@@ -1460,6 +2182,65 @@
           }
         },
         "summary": "Genera una propuesta de plan alimentario"
+      }
+    },
+    "/recipe-proposals": {
+      "post": {
+        "description": "Recibe el contexto anonimizado del paciente, la comida y los alimentos permitidos, y devuelve una receta cuyos ingredientes son códigos de esos alimentos, con cantidades en medidas caseras. No usa el RAG. La receta no está validada clínicamente: la valida el motor de reglas del backend y la revisa el profesional.",
+        "operationId": "create_recipe_proposal_recipe_proposals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeProposalResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeGenerationErrorResponse"
+                }
+              }
+            },
+            "description": "PROVIDER_ERROR (falla del proveedor) o INVALID_PROVIDER_OUTPUT (la respuesta no respeta el contrato, incluido un ingrediente no enviado o un método de cocción no permitido). Recuperable: se puede reintentar."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeGenerationErrorResponse"
+                }
+              }
+            },
+            "description": "PROVIDER_TIMEOUT: el proveedor no respondió a tiempo. Recuperable: se puede reintentar."
+          }
+        },
+        "summary": "Genera una propuesta de receta"
       }
     }
   }

@@ -1,4 +1,6 @@
 import logging
+from collections.abc import Sequence
+from functools import cache
 from typing import get_args
 
 import openai
@@ -9,15 +11,25 @@ from app.providers.base import (
     ProviderOutput,
     ProviderTimeoutError,
 )
-from app.providers.schema import RESPONSE_SCHEMA
+from app.providers.schema import PLAN_PROPOSAL, OutputFormat, response_schema
 from app.schemas.plan_proposal import PlanProposalRequest
+from app.schemas.recipe_proposal import RecipeProposalRequest
+from app.schemas.recuperacion import RetrievedFragment
 
 logger = logging.getLogger(__name__)
 
 # Los que declara el SDK; qué valores acepta cada modelo lo decide la API.
 REASONING_LEVELS = get_args(get_args(ReasoningEffort)[0])
 
-_FORMAT = {"type": "json_schema", "name": "plan_proposal", "schema": RESPONSE_SCHEMA, "strict": True}
+
+@cache
+def _text_format(output_format: OutputFormat) -> dict:
+    return {
+        "type": "json_schema",
+        "name": output_format.name,
+        "schema": response_schema(output_format),
+        "strict": True,
+    }
 
 
 def build_client(api_key: str, timeout_seconds: float) -> openai.AsyncOpenAI:
@@ -39,13 +51,19 @@ class OpenAIProvider:
         self._reasoning_level = reasoning_level
         self._client = client
 
-    async def generate(self, prompt: str, request: PlanProposalRequest) -> ProviderOutput:
+    async def generate(
+        self,
+        prompt: str,
+        request: PlanProposalRequest | RecipeProposalRequest,
+        fragments: Sequence[RetrievedFragment] = (),
+        output_format: OutputFormat = PLAN_PROPOSAL,
+    ) -> ProviderOutput:
         try:
             response = await self._client.responses.create(
                 model=self.model,
                 input=prompt,
                 reasoning={"effort": self._reasoning_level},
-                text={"format": _FORMAT},
+                text={"format": _text_format(output_format)},
                 # Por defecto la Responses API guarda la respuesta en OpenAI (RNF-07).
                 store=False,
             )

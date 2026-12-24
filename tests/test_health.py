@@ -2,6 +2,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from conftest import AlmacenFalso, EmbeddingsFalsos, recuperador_falso, usar_recuperador
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -56,5 +57,25 @@ def test_health_informa_proveedor_y_modelo_reales_sin_llamar_al_proveedor():
     assert response.status_code == 200
     body = response.json()
     assert (body["provider"], body["model"]) == ("openai", "gpt-6-luna")
-    assert set(body) == {"status", "service", "provider", "model", "timestamp"}
+    assert set(body) == {"status", "service", "provider", "model", "timestamp", "rag"}
     assert recording.calls == []
+
+
+def test_health_informa_el_estado_del_rag():
+    body = client.get("/health").json()
+
+    assert body["rag"] == {
+        "enabled": True, "database": "ok", "model": "ok", "corpus_version": "corpus-prueba", "fragments": 6
+    }
+
+
+def test_health_responde_aunque_el_rag_no_este_disponible():
+    usar_recuperador(recuperador_falso(almacen=AlmacenFalso(fallas=1), embeddings=EmbeddingsFalsos(falla=True), habilitado=False))
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["rag"] == {
+        "enabled": False, "database": "unavailable", "model": "unavailable", "corpus_version": None, "fragments": None
+    }

@@ -1,4 +1,6 @@
 import logging
+from collections.abc import Sequence
+from functools import cache
 
 import httpx
 import httpx2
@@ -10,15 +12,22 @@ from app.providers.base import (
     ProviderOutput,
     ProviderTimeoutError,
 )
-from app.providers.schema import response_schema
+from app.providers.schema import PLAN_PROPOSAL, OutputFormat, response_schema
 from app.schemas.plan_proposal import PlanProposalRequest
+from app.schemas.recipe_proposal import RecipeProposalRequest
+from app.schemas.recuperacion import RetrievedFragment
 
 logger = logging.getLogger(__name__)
 
 # Gemini responde 400 con los `maxItems` anidados del contrato (comidas × opciones ×
 # ítems): demasiados estados para su decodificación restringida. Los límites los sigue
 # exigiendo la validación del servicio.
-RESPONSE_SCHEMA = response_schema(exclude=frozenset({"maxItems"}))
+@cache
+def gemini_schema(output_format: OutputFormat = PLAN_PROPOSAL) -> dict:
+    return response_schema(output_format, exclude=frozenset({"maxItems"}))
+
+
+RESPONSE_SCHEMA = gemini_schema()
 
 # Qué valores acepta cada modelo lo decide la API (Gemini 3.8 Flash no admite `minimal`).
 REASONING_LEVELS = ("minimal", "low", "medium", "high")
@@ -52,18 +61,27 @@ class GeminiProvider:
             raise ValueError(f"AI_REASONING_LEVEL inválido para gemini: {reasoning_level!r}")
         self.model = model
         self._client = client
-        self._config = types.GenerateContentConfig(
+        self._reasoning_level = reasoning_level
+
+    def _config(self, output_format: OutputFormat) -> types.GenerateContentConfig:
+        return types.GenerateContentConfig(
             response_mime_type="application/json",
-            response_json_schema=RESPONSE_SCHEMA,
-            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel(reasoning_level.upper())),
+            response_json_schema=gemini_schema(output_format),
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel(self._reasoning_level.upper())),
             # Sin registro de la solicitud en el proyecto, aunque esté activado (RNF-07).
             store=False,
         )
 
-    async def generate(self, prompt: str, request: PlanProposalRequest) -> ProviderOutput:
+    async def generate(
+        self,
+        prompt: str,
+        request: PlanProposalRequest | RecipeProposalRequest,
+        fragments: Sequence[RetrievedFragment] = (),
+        output_format: OutputFormat = PLAN_PROPOSAL,
+    ) -> ProviderOutput:
         try:
             response = await self._client.aio.models.generate_content(
-                model=self.model, contents=prompt, config=self._config
+                model=self.model, contents=prompt, config=self._config(output_format)
             )
         except _TIMEOUT_ERRORS as exc:
             logger.warning("gemini timeout error=%s", type(exc).__name__)

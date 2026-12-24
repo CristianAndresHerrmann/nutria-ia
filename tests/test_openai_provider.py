@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import httpx2
 import openai
 import pytest
+from conftest import recuperador_falso
 from fastapi.testclient import TestClient
 from openai.types.responses import Response
 
@@ -15,9 +16,14 @@ from app.providers.fake import simulated_proposal
 from app.providers.openai import OpenAIProvider
 from app.providers.schema import RESPONSE_SCHEMA
 from app.schemas.plan_proposal import PLAN_PROPOSAL_REQUEST_EXAMPLE, PlanProposalRequest
+from app.services.recuperacion import desde_solicitud_de_plan
 
 client = TestClient(app)
 request = PlanProposalRequest.model_validate(PLAN_PROPOSAL_REQUEST_EXAMPLE)
+
+
+def fragmentos_recuperados():
+    return asyncio.run(recuperador_falso().recuperar(desde_solicitud_de_plan(request))).fragments
 valid_text = json.dumps(simulated_proposal(request), ensure_ascii=False)
 api_request = httpx2.Request("POST", "https://api.openai.com/v1/responses")
 
@@ -106,7 +112,8 @@ def test_envia_solo_el_prompt_con_el_esquema_estricto_el_razonamiento_y_sin_guar
     (call,) = fake_client.calls
     assert set(call) == {"model", "input", "reasoning", "text", "store"}
     assert call["model"] == "gpt-6-luna"
-    assert call["input"] == render_plan_prompt(request)
+    # El prompt lleva los fragmentos que trajo la recuperación (la falsa de conftest.py).
+    assert call["input"] == render_plan_prompt(request, fragments=fragmentos_recuperados())
     assert call["reasoning"] == {"effort": "low"}
     assert call["text"] == {
         "format": {"type": "json_schema", "name": "plan_proposal", "schema": RESPONSE_SCHEMA, "strict": True}

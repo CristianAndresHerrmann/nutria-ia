@@ -7,10 +7,18 @@ como la mapea el backend sobre plan → comidas → opciones → ítems (DA-27),
 cantidades, gramos ni calorías (RF-35).
 """
 
+from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from app.schemas.generation import (
+    ContractViolation,
+    GenerationErrorCode,
+    ProviderCallInfo,
+)
+from app.schemas.recuperacion import FragmentCode, RetrievalInfo, RetrievedFragment
 
 # Los enums replican los de schema.prisma de nutria-backend.
 
@@ -41,11 +49,28 @@ class FoodCategoryType(StrEnum):
 
 
 class GoalCategory(StrEnum):
-    """Categoría del objetivo del paciente (T61): solo los objetivos con pautas
-    de adecuación documentadas, más "otro"."""
+    """Categoría del objetivo del paciente (T61, T79): el paciente puede tener varias.
+    Bajar, mantener y subir de peso son excluyentes entre sí (lo valida el backend)."""
 
     LOSE_WEIGHT = "lose_weight"
+    MAINTAIN_WEIGHT = "maintain_weight"
+    GAIN_WEIGHT = "gain_weight"
+    GAIN_MUSCLE = "gain_muscle"
+    SPORTS_PERFORMANCE = "sports_performance"
+    IMPROVE_HABITS = "improve_habits"
     OTHER = "other"
+
+
+class Population(StrEnum):
+    """Población del paciente a la fecha de la generación (T79): la franja de edad
+    (niñez, adolescencia, persona mayor) y el estado fisiológico vigente. El backend
+    la calcula y nunca envía la fecha de nacimiento ni las fechas del estado."""
+
+    CHILD = "child"
+    ADOLESCENT = "adolescent"
+    OLDER_ADULT = "older_adult"
+    PREGNANCY = "pregnancy"
+    LACTATION = "lactation"
 
 
 class CookingMethod(StrEnum):
@@ -195,7 +220,8 @@ PLAN_PROPOSAL_REQUEST_EXAMPLE = {
         "dinner": ["vegetable", "protein", "carbohydrate"],
     },
     "goal": "Ordenar las comidas de la semana",
-    "goal_category": "other",
+    "goal_categories": ["improve_habits"],
+    "population": [],
     "conditions": [
         {"type": "pathology", "name": "Celiaquía"},
         {"type": "preference", "name": "Pescado"},
@@ -262,7 +288,8 @@ class PlanProposalRequest(ContractModel):
     meal_types: list[MealType] = Field(min_length=1, max_length=4)
     expected_composition: ExpectedComposition = Field(default_factory=ExpectedComposition)
     goal: ContextText | None = None
-    goal_category: GoalCategory | None = None
+    goal_categories: list[GoalCategory] = Field(default_factory=list, max_length=len(GoalCategory))
+    population: list[Population] = Field(default_factory=list, max_length=2)
     conditions: list[Condition] = Field(default_factory=list, max_length=100)
     cooking: CookingContext = Field(default_factory=CookingContext)
     outside_home: OutsideHomeContext = Field(default_factory=OutsideHomeContext)
@@ -274,6 +301,8 @@ class PlanProposalRequest(ContractModel):
     @model_validator(mode="after")
     def _no_repeats(self):
         _ensure_unique(self.meal_types, "meal_types")
+        _ensure_unique(self.goal_categories, "goal_categories")
+        _ensure_unique(self.population, "population")
         _ensure_unique([recipe.code for recipe in self.candidate_recipes], "candidate_recipes")
         food_codes = {food.code for food in self.catalog.foods}
         unknown = sorted({code for recipe in self.candidate_recipes for code in recipe.ingredients} - food_codes)
@@ -331,14 +360,30 @@ class ProposedMeal(ContractModel):
     options: list[ProposedOption] = Field(min_length=1, max_length=10)
 
 
-class ContractViolation(BaseModel):
-    loc: list[str | int]
-    msg: str
+class Citation(ContractModel):
+    """Cita de una afirmación clínica (DA-55, opción B): el fragmento enviado que la
+    respalda y los números de sus oraciones. La IA no copia texto: el texto citado lo
+    arma el backend con `generation.retrieval.fragments[].sentences`."""
+
+    field: Literal["situational_diagnosis", "contextual_recommendations"] = Field(
+        description="El único texto, de los dos que pueden tener afirmaciones clínicas, que la cita respalda."
+    )
+    fragment_code: FragmentCode = Field(description="Uno de los códigos enviados en el prompt (`F1`…`Fn`).")
+    sentences: list[Annotated[int, Field(ge=1)]] = Field(
+        min_length=1, max_length=5, description="Números de las oraciones del fragmento, sin repetir (la 1 es la primera)."
+    )
+
+    @model_validator(mode="after")
+    def _no_repeats(self):
+        _ensure_unique(self.sentences, "sentences")
+        return self
 
 
 class PlanProposal(ContractModel):
     """Propuesta del modelo (RF-34). Las recomendaciones clínicas no están: salen del
-    catálogo que elige el profesional (DA-16), no las redacta la IA (DA-28)."""
+    catálogo que elige el profesional (DA-16), no las redacta la IA (DA-28). Solo el
+    diagnóstico situacional y las recomendaciones contextuales pueden tener afirmaciones
+    clínicas, y solo con un fragmento citado (DA-55)."""
 
     situational_diagnosis: ProposalText
     introduction: ProposalText
@@ -347,11 +392,15 @@ class PlanProposal(ContractModel):
     contextual_recommendations: ProposalText
     thematic_recommendations: ProposalText
     meals: list[ProposedMeal] = Field(min_length=1, max_length=4)
+    citations: list[Citation] = Field(default_factory=list, max_length=20)
 
-    def violations_against(self, request: PlanProposalRequest) -> list[ContractViolation]:
-        """Lo que la propuesta no puede tener respecto de la solicitud que la originó:
-        comidas distintas de las pedidas y códigos que no se enviaron."""
-        violations = []
+    def violations_against(
+        self, request: PlanProposalRequest, fragments: Sequence[RetrievedFragment] = ()
+    ) -> list[ContractViolation]:
+        """Lo que la propuesta no puede tener respecto de la solicitud que la originó y
+        de los fragmentos enviados: comidas distintas de las pedidas, códigos que no se
+        enviaron y citas que no se pueden verificar."""
+        violations = self._citation_violations(fragments)
         seen = []
         for meal_index, meal in enumerate(self.meals):
             if meal.meal_type in seen:
@@ -380,23 +429,37 @@ class PlanProposal(ContractModel):
                         )
         return violations
 
+    def _citation_violations(self, fragments: Sequence[RetrievedFragment]) -> list[ContractViolation]:
+        """Control de existencia, como el de los códigos del catálogo (DA-55, punto 2)."""
+        if not self.citations:
+            return []
+        if not fragments:
+            return [ContractViolation(loc=["citations"], msg="Citas sin fragmentos recuperados")]
+        sentences_per_fragment = {fragment.code: len(fragment.sentences) for fragment in fragments}
+        violations = []
+        for index, citation in enumerate(self.citations):
+            available = sentences_per_fragment.get(citation.fragment_code)
+            if available is None:
+                violations.append(
+                    ContractViolation(loc=["citations", index, "fragment_code"], msg="Código de fragmento no enviado")
+                )
+                continue
+            for position, sentence in enumerate(citation.sentences):
+                if sentence > available:
+                    violations.append(
+                        ContractViolation(
+                            loc=["citations", index, "sentences", position], msg="Oración inexistente en el fragmento"
+                        )
+                    )
+        return violations
 
-class GenerationInfo(BaseModel):
+
+class GenerationInfo(ProviderCallInfo):
     """Datos de la llamada al proveedor que el backend registra en ai_generation
     (RF-41, RNF-11)."""
 
-    provider: str
-    model: str
-    template_version: str
-    duration_ms: int
-    input_tokens: int | None = None
-    output_tokens: int | None = Field(default=None, description="Incluye los tokens de razonamiento.")
-    reasoning_tokens: int | None = Field(
-        default=None,
-        description="Parte de output_tokens que el modelo usó para razonar. Null si el proveedor no la informa.",
-    )
-    raw_response: str | None = Field(
-        default=None, description="Respuesta cruda del proveedor. Null solo si no respondió (timeout o falla)."
+    retrieval: RetrievalInfo = Field(
+        description="La recuperación del RAG: los fragmentos enviados en el prompt, o por qué no hubo (DA-55)."
     )
 
 
@@ -406,12 +469,6 @@ class PlanProposalResponse(BaseModel):
 
 
 # --- Errores controlados ---------------------------------------------------------
-
-
-class GenerationErrorCode(StrEnum):
-    provider_timeout = "PROVIDER_TIMEOUT"
-    provider_error = "PROVIDER_ERROR"
-    invalid_provider_output = "INVALID_PROVIDER_OUTPUT"
 
 
 class GenerationErrorDetails(BaseModel):
