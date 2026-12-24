@@ -2,10 +2,13 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y [Semantic Versioning](https://semver.org/lang/es/). Nunca se documentan credenciales (claves de API, tokens, secrets) aquí.
 
-## Unreleased
+## [0.0.4] - 2026-12-24
+
+Incremento 4 (ver `docs/cierre-incremento-4.md` en el repo raíz).
 
 ### Added
 
+- **El CD a staging falla si el RAG no está disponible** (T78; DA-55). Step "RAG disponible" de `cd-staging.yml`: lee `ia.rag` de `/health/ia` y falla si no viene informado, si está deshabilitado, si no responden la base del corpus o el modelo de embeddings, o si no hay fragmentos. El estado se lee a través del backend, porque la IA no tiene ruta pública.
 - **Corpus v4: guías de deporte, bajo peso en personas mayores y lactosa** (T86; DA-71).
   - **Corpus v4** (`corpus/corpus-v4.yaml`, vigente): el v3 más la mini guía para deportistas y la ficha para futbolistas del GCBA, las recomendaciones de bajo peso del MSP de Uruguay y la página de intolerancia a la lactosa del NIDDK. 21 documentos y 1.773 fragmentos. Solo pautas alimentarias, sin cantidades ni suplementos. **Requiere** `npm run corpus:extraer`, `corpus:procesar` y `rag:ingesta`.
   - **`consulta_v5`:** aumentar masa muscular y rendimiento deportivo buscan en `deporte`; subir de peso, en `bajo_peso_mayores` si el paciente es una persona mayor; y una **intolerancia** a la leche, los lácteos o la lactosa, en `lactosa`. Una alergia a cualquiera de ellos anula ese alcance: un producto sin lactosa tiene las proteínas de la leche. `DatosDeConsulta.restricciones` lleva el tipo además del nombre. El contrato no cambia.
