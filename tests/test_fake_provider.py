@@ -30,6 +30,13 @@ def test_la_respuesta_simulada_cumple_el_contrato():
     assert proposal.citations == []
 
 
+def test_la_propuesta_simulada_tiene_un_solo_item_no_reconocido_que_se_lee_como_simulado():
+    proposal = PlanProposal.model_validate_json(generate(FakeProvider()).text, strict=True)
+    items = [item for meal in proposal.meals for option in meal.options for item in option.items]
+
+    assert [item.text for item in items if item.type == "free_text"] == ["[Ítem simulado fuera del catálogo]"]
+
+
 FRAGMENTS = [
     RetrievedFragment(code="F1", fragment_id="id-1", document_id="13", title="Guía CEL", organization="MSAL",
                       year=2016, page=43, url="https://ejemplo.org", score=0.9, sentences=["Una oración."])

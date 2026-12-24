@@ -133,6 +133,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ### Changed
 
+- **El ítem no reconocido del proveedor simulado ya no es "Agua"** (T88; DA-26, DA-30). Ahora es "[Ítem simulado fuera del catálogo]". "Agua" está en el catálogo, y el bloqueo parecía una falla del catálogo o del motor. Cada propuesta simulada conserva un solo ítem no reconocido, para probar el bloqueo, el reemplazo y la aprobación. El contrato no cambia.
 - **Plantilla `plan_proposal_v17`, la vigente** (T84, DA-72). Es la v16 con al menos 3 opciones por comida, que pueden ser variantes de un mismo plato, y sin dos opciones con los mismos ítems (regla 14). El contrato no cambia. Es el mismo mínimo con el que avisa el backend (`MIN_OPTIONS_PER_MEAL`).
   - **Medición** (23/12/2026, 12 casos, N=10, frente a `t86-consulta-v5`): comidas con 3 opciones o más, de 48,5 % a 100 %; planes con recetas repetidas, de 6 a 2 de 120; 120 de 120 sin bloqueantes; P95 12,3 s. En C7, las opciones de desayuno con lácteos bajan de 94,7 % a 74,4 % (repetido con 30 planes por plantilla); todos los planes conservan al menos una.
 - **Plantilla `plan_proposal_v16`** (T83, DA-66). Fue la vigente hasta la v17. Es la v15 con textos que no nombran el contexto, el catálogo, el registro ni la bibliografía (reglas 8 y 9): "Querés bajar de peso", no "Tu objetivo registrado es…"; "Reducí la sal", no "La guía recomienda…". La fuente va solo en `citations`.

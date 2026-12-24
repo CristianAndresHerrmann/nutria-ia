@@ -33,6 +33,10 @@ _MEAL_CATEGORIES = {
 
 _SIMULATED = "[Propuesta simulada]"
 
+# Cada propuesta lleva un ítem no reconocido, para probar el bloqueo y su reemplazo (DA-26,
+# DA-30). El texto no puede ser el nombre de un alimento: parecería una falla del catálogo.
+_UNRECOGNIZED = "[Ítem simulado fuera del catálogo]"
+
 
 class FakeProvider:
     """Proveedor determinístico para validar el flujo sin llamar a un proveedor
@@ -115,7 +119,7 @@ def _meal(meal_type: MealType, request: PlanProposalRequest) -> dict:
     if recipe:
         options.append({"description": "Opción con receta", "items": [{"type": "recipe", "code": recipe.code}]})
     if meal_type is request.meal_types[0]:
-        options[0]["items"].append({"type": "free_text", "text": "Agua"})
+        options[0]["items"].append({"type": "free_text", "text": _UNRECOGNIZED})
 
     instructions = None
     if meal_type is MealType.breakfast:
