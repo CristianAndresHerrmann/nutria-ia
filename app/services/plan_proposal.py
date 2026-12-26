@@ -82,8 +82,8 @@ async def generate_plan_proposal(
             GenerationErrorCode.invalid_provider_output, generation, contract_violations(exc)
         ) from None
 
-    # Las marcas de cita se quitan antes de validar el resto: un texto que solo tenía
-    # marcas queda vacío y es una salida inválida. `raw_response` las conserva.
+    # Las marcas de cita y las notas del modelo se quitan antes de validar el resto: un
+    # texto que solo tenía eso queda vacío y es una salida inválida. `raw_response` las conserva.
     proposal, violations = without_citation_marks(proposal)
     violations += proposal.violations_against(request, fragments)
     if violations:

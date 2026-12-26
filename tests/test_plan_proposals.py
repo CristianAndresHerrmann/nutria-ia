@@ -418,9 +418,21 @@ def test_las_marcas_de_cita_se_quitan_del_texto_y_quedan_en_la_respuesta_cruda()
     assert "[citation removed]" in body["generation"]["raw_response"]
 
 
-def test_un_texto_con_solo_marcas_de_cita_da_error_controlado():
+def test_las_notas_del_modelo_se_quitan_de_un_texto_y_quedan_en_la_respuesta_cruda():
     proposal = valid_proposal()
-    proposal["contextual_recommendations"] = "[citation omitted]"
+    proposal["general_recommendations"] = "Tratà de tomar agua. [Not allowed?]"
+    use_provider(StubProvider(json.dumps(proposal)))
+
+    body = post(payload()).json()
+
+    assert body["proposal"]["general_recommendations"] == "Tratá de tomar agua."
+    assert json.loads(body["generation"]["raw_response"]) == proposal
+
+
+@pytest.mark.parametrize("text", ["[citation omitted]", "[sic]"])
+def test_un_texto_con_solo_marcas_o_notas_da_error_controlado(text):
+    proposal = valid_proposal()
+    proposal["contextual_recommendations"] = text
     use_provider(StubProvider(json.dumps(proposal)))
 
     response = post(payload())
@@ -430,7 +442,7 @@ def test_un_texto_con_solo_marcas_de_cita_da_error_controlado():
     assert error["code"] == "INVALID_PROVIDER_OUTPUT"
     assert {
         "loc": ["contextual_recommendations"],
-        "msg": "Texto vacío después de quitar las marcas de cita",
+        "msg": "Texto vacío después de quitar las marcas y notas del modelo",
     } in error["details"]["errors"]
 
 
