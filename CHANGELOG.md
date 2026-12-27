@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y 
 
 ## [Unreleased]
 
+### Added
+
+- **Plantilla de PR** (T103), en `.github/pull_request_template.md`.
+
 ### Fixed
 
 - **Las notas del modelo ya no llegan a los textos del plan** (T96; DA-59, riesgo 18). `app/services/citation_marks.py` suma a las marcas de cita:

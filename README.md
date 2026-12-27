@@ -115,7 +115,7 @@ contenedor de la etapa `test`; `C` abrevia `docker compose -f nutria-backend/doc
 | Paso de la CI | En local |
 |---|---|
 | `pip install -r requirements.txt -r requirements-dev.txt` | Lo hace el build de la etapa `test` (`C build ia-test`). |
-| `ruff check` | `C run --build --rm --no-deps ia-test ruff check` |
+| `ruff check` | `npm run lint:ia` |
 | `pytest` | `npm run test:ia` (sin las de `integracion`, como la CI) |
 | `pip-audit -r requirements.txt` | `C run --build --rm --no-deps ia-test pip-audit -r requirements.txt` |
 | `docker build` (sin push) | `docker build -t nutria-ia:local nutria-ia` |
