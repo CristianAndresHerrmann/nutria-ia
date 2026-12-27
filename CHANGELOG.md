@@ -2,6 +2,23 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y [Semantic Versioning](https://semver.org/lang/es/). Nunca se documentan credenciales (claves de API, tokens, secrets) aquí.
 
+## [Unreleased]
+
+### Added
+
+- **Plantilla de PR** (T103), en `.github/pull_request_template.md`.
+
+### Fixed
+
+- **Las notas del modelo ya no llegan a los textos del plan** (T96; DA-59, riesgo 18). `app/services/citation_marks.py` suma a las marcas de cita:
+  - las notas breves, como lista cerrada ("[sic]", "[Oops]", "[no]", "[REMOVE]", "[Not allowed?]"), y las que hablan de la salida ("[No incluir esta marca en el texto final]");
+  - los corchetes `〔〕`, vacíos y dobles, y las notas sobre citas entre paréntesis;
+  - los códigos de fragmento en rango, con oraciones o sueltos ("(F4.4-5; F1.3-5)", "(F1; oraciones 4 y 5)", "F1.2 y F1.3"), y la oración que solo dice qué códigos la respaldan.
+  - **No cambia:** `generation.raw_response`, el contrato ni el texto legítimo entre corchetes. "[fuente de hierro]", que antes se borraba, ahora queda. Un código dentro de una oración con contenido no se toca.
+  - "Tratà" pasa a "Tratá", también en las indicaciones de cada comida y las descripciones de las opciones: estaba en 57 de 525 planes de la v17 (11 %). Es el único error de tilde que repite el modelo; otra palabra con acento grave no se toca.
+  - Un texto que solo tenía notas sigue siendo `502 INVALID_PROVIDER_OUTPUT`; el mensaje pasa a "Texto vacío después de quitar las marcas y notas del modelo".
+  - Sobre las 2.615 propuestas de las mediciones, de 29 con notas o códigos a 2. Pruebas en `tests/test_citation_marks.py` y `tests/test_plan_proposals.py`.
+
 ## [0.0.4] - 2026-12-24
 
 Incremento 4 (ver `docs/cierre-incremento-4.md` en el repo raíz).
